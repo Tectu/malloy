@@ -106,12 +106,21 @@ listener::on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket so
         return;
     }
 
+    // Get the remote endpoint
+    // The peer might have already reset the connection at this point.
+    const auto remote = socket.remote_endpoint(ec);
+    if (ec) {
+        m_logger->debug("listener::on_accept(): could not get remote endpoint: {}", ec.message());
+        do_accept();
+        return;
+    }
+
     // Setup connection logger
     auto connection_logger = m_connection_logger->clone(
         fmt::format(
             "{}:{}",
-            socket.remote_endpoint().address().to_string(),
-            socket.remote_endpoint().port()
+            remote.address().to_string(),
+            remote.port()
         )
     );
     connection_logger->info("accepting incoming connection");
