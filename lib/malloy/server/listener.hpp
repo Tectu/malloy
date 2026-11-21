@@ -1,6 +1,7 @@
 #pragma once
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/error.hpp>
 
 #include <filesystem>
@@ -114,6 +115,7 @@ namespace malloy::server
         boost::asio::io_context& m_io_ctx;
         std::shared_ptr<boost::asio::ssl::context> m_tls_ctx;
         boost::asio::ip::tcp::acceptor m_acceptor;
+        boost::asio::steady_timer m_accept_retry_timer;
         std::shared_ptr<malloy::server::router> m_router;
         std::shared_ptr<const std::filesystem::path> m_doc_root;
         std::string m_agent_string;

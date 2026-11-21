@@ -22,6 +22,7 @@ listener::listener(
     m_io_ctx(ioc),
     m_tls_ctx(std::move(tls_ctx)),
     m_acceptor(boost::asio::make_strand(ioc)),
+    m_accept_retry_timer(m_acceptor.get_executor()),
     m_router(std::move(router)),
     m_doc_root(std::move(http_doc_root)),
     m_agent_string{std::move(agent_string)}
@@ -102,7 +103,26 @@ listener::on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket so
 
     // Check for errors
     if (ec) {
+        // The acceptor was closed (eg. server shutting down)
+        if (ec == boost::asio::error::operation_aborted || !m_acceptor.is_open())
+            return;
+
         m_logger->error("listener::on_accept(): {}", ec.message());
+
+        // Out of resources (eg. file descriptors). Wait a bit before trying again instead of spinning.
+        if (ec == boost::asio::error::no_descriptors || ec == boost::asio::error::no_buffer_space || ec == boost::asio::error::no_memory) {
+            m_accept_retry_timer.expires_after(std::chrono::milliseconds(100));
+            m_accept_retry_timer.async_wait(
+                [self = shared_from_this()](const boost::beast::error_code& timer_ec) {
+                    if (!timer_ec)
+                        self->do_accept();
+                }
+            );
+            return;
+        }
+
+        // Accept another connection
+        do_accept();
         return;
     }
 
