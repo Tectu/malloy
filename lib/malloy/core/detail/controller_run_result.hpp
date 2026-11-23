@@ -50,6 +50,7 @@ namespace malloy::detail
          * @param ioc The I/O context.
          */
         controller_run_result(const controller_config& cfg, T ctrl, std::unique_ptr<boost::asio::io_context> ioc) :
+            m_logger{cfg.logger},
             m_io_ctx{std::move(ioc)},
             m_workguard{m_io_ctx->get_executor()},
             m_ctrl{std::move(ctrl)}
@@ -58,9 +59,9 @@ namespace malloy::detail
             m_io_threads.reserve(cfg.num_threads);
             for (std::size_t i = 0; i < cfg.num_threads; i++) {
                 m_io_threads.emplace_back(
-                    [m_io_ctx = m_io_ctx.get()] { // We cannot capture `this` as we may be moved from before this executes
+                    [m_io_ctx = m_io_ctx.get(), logger = m_logger] { // We cannot capture `this` as we may be moved from before this executes
                         assert(m_io_ctx);
-                        m_io_ctx->run();
+                        run_io_ctx(*m_io_ctx, logger);
                     });
             }
 
@@ -105,16 +106,43 @@ namespace malloy::detail
                 throw std::logic_error{"attempt to call run() on moved from run_result_t"};
 
             m_workguard.reset();
-            m_io_ctx->run();
+            run_io_ctx(*m_io_ctx, m_logger);
         }
 
     private:
         using workguard_t = boost::asio::executor_work_guard<boost::asio::io_context::executor_type>;
 
+        std::shared_ptr<spdlog::logger> m_logger;
         std::unique_ptr<boost::asio::io_context> m_io_ctx;
         workguard_t m_workguard;
         std::vector<std::thread> m_io_threads;
         T m_ctrl;    // This order matters, the T destructor may need access to something related to the i/o-context
+
+        /**
+         * Run the I/O context.
+         *
+         * @details An exception escaping from a completion handler would otherwise terminate the entire process. Instead, we log it and keep going.
+         *          It's fine to call `io_context::run()` again after it exited due to an exception.
+         */
+        static
+        void
+        run_io_ctx(boost::asio::io_context& ioc, const std::shared_ptr<spdlog::logger>& logger)
+        {
+            while (true) {
+                try {
+                    ioc.run();
+                    return;
+                }
+                catch (const std::exception& e) {
+                    if (logger)
+                        logger->error("unhandled exception in I/O context: {}", e.what());
+                }
+                catch (...) {
+                    if (logger)
+                        logger->error("unhandled unknown exception in I/O context");
+                }
+            }
+        }
     };
 
 }    // namespace malloy::detail
