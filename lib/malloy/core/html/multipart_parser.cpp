@@ -14,8 +14,10 @@ multipart_parser::parse(const malloy::http::request<>& req)
     std::string boundary;
     {
         // Get Content-Type header
-        const std::string_view& content_type = req.at(malloy::http::field::content_type);
-        const auto &content_type_parts = malloy::http::split_header_value(content_type);
+        const auto it = req.find(malloy::http::field::content_type);
+        if (it == req.end())
+            return { };
+        const auto &content_type_parts = malloy::http::split_header_value(it->value());
 
         // Look for boundary
         for (const auto& part : content_type_parts) {
@@ -105,6 +107,7 @@ multipart_parser::parse_part(const std::string_view part_raw)
 
     // Line-by-line
     std::string_view::size_type char_counter = 0;
+    bool found_content = false;
     const auto &lines = split(part_raw, "\r\n");
     for (const std::string_view &line : lines) {
         // Keep track of how many characters we already processed
@@ -123,9 +126,15 @@ multipart_parser::parse_part(const std::string_view part_raw)
         }
 
         // Look for empty line before content starts
-        if (line.empty())
+        if (line.empty()) {
+            found_content = true;
             break;
+        }
     }
+
+    // Malformed part
+    if (!found_content || char_counter + 2 > part_raw.size())
+        return { };
 
     // Grab the content
     p.content = part_raw.substr(char_counter, part_raw.size()-char_counter-2);  // We do -2 to drop the last \r\n after the value

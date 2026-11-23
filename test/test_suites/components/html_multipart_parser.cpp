@@ -156,4 +156,45 @@ TEST_SUITE("components - html - multipart parser")
         );
     }
 
+    TEST_CASE("malformed")
+    {
+        constexpr const char* boundary{ "foo" };
+
+        SUBCASE("part without empty line")
+        {
+            constexpr const char* body{
+                "--foo\r\n"
+                "Content-Disposition: form-data; name=\"text1\"\r\n"
+                "--foo--"
+            };
+
+            std::vector<html::multipart_parser::part> parts;
+            CHECK_NOTHROW(parts = html::multipart_parser::parse(body, boundary));
+            CHECK_EQ(parts.size(), 0);
+        }
+
+        SUBCASE("part without line break")
+        {
+            constexpr const char* body{
+                "--foo\r\n"
+                "x"
+                "--foo--"
+            };
+
+            std::vector<html::multipart_parser::part> parts;
+            CHECK_NOTHROW(parts = html::multipart_parser::parse(body, boundary));
+            CHECK_EQ(parts.size(), 0);
+        }
+
+        SUBCASE("request without content-type")
+        {
+            malloy::http::request<> req;
+            req.body() = "--foo\r\n\r\nbar\r\n--foo--";
+
+            std::vector<html::multipart_parser::part> parts;
+            CHECK_NOTHROW(parts = html::multipart_parser::parse(req));
+            CHECK_EQ(parts.size(), 0);
+        }
+    }
+
 }
