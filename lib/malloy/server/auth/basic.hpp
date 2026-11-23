@@ -56,7 +56,7 @@ namespace malloy::server::http::auth
 
                 return auth_field{std::string{txt.begin(), txt.begin() + method_pos}, std::string{parsed_usepass.at(0)}, std::string{parsed_usepass.at(1)}};
             }
-            catch (const std::invalid_argument&) {
+            catch (const std::exception&) {    // Decoder might throw anything on malformed input
                 return std::nullopt;
             }
         }
