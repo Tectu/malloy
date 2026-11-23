@@ -101,4 +101,42 @@ TEST_SUITE("controller - roundtrips")
             CHECK_EQ((*resp)[malloy::http::field::server], serve_agent_str);
         });
     }
+
+    TEST_CASE("Exception thrown by route handler does not take down the server")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr auto addr = "127.0.0.1";
+            constexpr uint16_t port = 55124;
+
+            malloy::controller::config general_cfg;
+            general_cfg.logger = spdlog::default_logger();
+
+            mc::controller::config cli_cfg{general_cfg};
+            ms::routing_context::config serve_cfg{general_cfg};
+            serve_cfg.connection_logger = spdlog::default_logger();
+            serve_cfg.interface = addr;
+            serve_cfg.port = port;
+
+            mc::controller cli_ctrl{cli_cfg};
+            ms::routing_context serve_ctrl{serve_cfg};
+
+            serve_ctrl.router().add(malloy::http::method::get, "/throw", [](auto&&) -> malloy::http::response<> {
+                throw std::runtime_error("oops");
+            });
+            serve_ctrl.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+                return malloy::http::generator::ok();
+            });
+
+            auto server_session = start(std::move(serve_ctrl));
+            auto client_session = start(cli_ctrl);
+
+            auto resp1 = co_await cli_ctrl.http_request(malloy::http::request<>{malloy::http::method::get, addr, port, "/throw"});
+            REQUIRE(resp1);
+            CHECK_EQ(resp1->result(), malloy::http::status::internal_server_error);
+
+            auto resp2 = co_await cli_ctrl.http_request(malloy::http::request<>{malloy::http::method::get, addr, port, "/ok"});
+            REQUIRE(resp2);
+            CHECK_EQ(resp2->result(), malloy::http::status::ok);
+        });
+    }
 }

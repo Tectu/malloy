@@ -78,7 +78,16 @@ namespace malloy::server::http
                             m_parent->m_logger->error("failed to read http request body: '{}'", ec.message());
                             return;
                         }
-                        done(malloy::http::request<Body>{p->release()});
+
+                        try {
+                            done(malloy::http::request<Body>{p->release()});
+                        }
+                        catch (const std::exception& e) {
+                            m_parent->on_handler_exception(e.what());
+                        }
+                        catch (...) {
+                            m_parent->on_handler_exception("unknown exception");
+                        }
                     }
                 );
             }
@@ -299,8 +308,26 @@ namespace malloy::server::http
             // Parse the request into something more useful from hereon
             auto gen = std::shared_ptr<request_generator>{new request_generator{  std::move(m_parser), std::move(header), derived().shared_from_this(), std::move(m_buffer) }}; // Private ctor
 
+            // Hand over to the router
+            // Any exception thrown by a handler, policy or filter ends up here. Don't let it take down the server.
+            // Once upgraded to a WS connection, the stream no longer belongs to us. Don't attempt to respond in that case.
+            const bool is_ws = boost::beast::websocket::is_upgrade(gen->header());
+            try {
+                route(std::move(gen), is_ws);
+            }
+            catch (const std::exception& e) {
+                on_handler_exception(e.what(), !is_ws);
+            }
+            catch (...) {
+                on_handler_exception("unknown exception", !is_ws);
+            }
+        }
+
+        void
+        route(std::shared_ptr<request_generator> gen, const bool is_ws)
+        {
             // Check if this is a WS request
-            if (boost::beast::websocket::is_upgrade(gen->header())) {
+            if (is_ws) {
                 m_logger->info("upgrading HTTP connection to WS connection");
 
                 // Create a websocket connection, transferring ownership
@@ -321,6 +348,22 @@ namespace malloy::server::http
                 // Hand over to router
                 m_router->http(*m_doc_root, std::move(gen), derived().shared_from_this());
             }
+        }
+
+        void
+        on_handler_exception(std::string_view what, const bool respond = true)
+        {
+            m_logger->error("exception while handling request: {}", what);
+
+            // A response might already be on its way. In that case there is nothing left we can do.
+            if (!respond || m_response)
+                return;
+
+            // Let the client know and close the connection afterwards
+            auto resp = malloy::http::generator::server_error("internal server error");
+            resp.keep_alive(false);
+            resp.prepare_payload();
+            do_write(std::move(resp));
         }
 
         void
