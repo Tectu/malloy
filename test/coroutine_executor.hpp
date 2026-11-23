@@ -15,11 +15,12 @@ co_spawn(F&& f, Args&&... args)
 {
     boost::asio::io_context ioc;
 
-    boost::asio::co_spawn(
+    auto fut = boost::asio::co_spawn(
         ioc,
         f(std::forward<Args>(args)...),
         boost::asio::use_future
     );
 
     ioc.run();
+    fut.get();
 }
