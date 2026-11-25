@@ -107,10 +107,11 @@ namespace malloy::server
         auto
         make_endpt_writer_callback()
         {
-            return [this]<typename R>(const auto& req, R&& resp, const auto& conn) {
+            // Note: Don't capture `this` as the router might get moved.
+            return [server_str = m_server_str]<typename R>(const auto& req, R&& resp, const auto& conn) {
                 std::visit(
-                    [&, this]<typename Re>(Re&& resp) {
-                        detail::send_response(req, std::forward<Re>(resp), conn, m_server_str);
+                    [&]<typename Re>(Re&& resp) {
+                        detail::send_response(req, std::forward<Re>(resp), conn, *server_str);
                     },
                     std::forward<R>(resp)
                 );
@@ -420,7 +421,7 @@ namespace malloy::server
                 m_logger->trace("adding policy: {}", resource);
 
             using policy_t = std::decay_t<Policy>;
-            auto writer = [this](const auto& header, auto&& resp, auto&& conn) { detail::send_response(header, std::forward<decltype(resp)>(resp), std::forward<decltype(conn)>(conn), m_server_str); };
+            auto writer = [server_str = m_server_str](const auto& header, auto&& resp, auto&& conn) { detail::send_response(header, std::forward<decltype(resp)>(resp), std::forward<decltype(conn)>(conn), *server_str); };
 
             m_policies.emplace_back(resource, std::make_unique<req_validator_impl<policy_t, decltype(writer)>>(std::forward<Policy>(policy), std::move(writer)));
         }
@@ -486,11 +487,11 @@ namespace malloy::server
                 handle_http_request<Derived>(doc_root, std::move(req), connection);
         }
 
-        constexpr
+        [[nodiscard]]
         std::string_view
         server_string() const
         {
-            return m_server_str;
+            return *m_server_str;
         }
 
     private:
@@ -499,7 +500,7 @@ namespace malloy::server
         std::vector<std::unique_ptr<endpoint_http>> m_endpoints_http;
         std::vector<std::unique_ptr<endpoint_websocket>> m_endpoints_websocket;
         std::vector<policy_store> m_policies;                           // Access policies for resources
-        std::string_view m_server_str;
+        std::shared_ptr<std::string> m_server_str = std::make_shared<std::string>();    // Shared with the endpoint writers so that it survives moving the router
 
         friend class routing_context;
 
@@ -557,7 +558,7 @@ namespace malloy::server
                 auto resp = ep->handle(req, connection);
                 if (resp) {
                     // Send the response
-                    detail::send_response(req->header(), std::move(*resp), connection, m_server_str);
+                    detail::send_response(req->header(), std::move(*resp), connection, *m_server_str);
                 }
 
                 // We're done handling this request
@@ -565,7 +566,7 @@ namespace malloy::server
             }
 
             // If we end up where we have no meaningful way of handling this request
-            detail::send_response(req->header(), malloy::http::generator::bad_request("unknown request"), connection, m_server_str);
+            detail::send_response(req->header(), malloy::http::generator::bad_request("unknown request"), connection, *m_server_str);
         }
 
         /**

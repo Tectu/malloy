@@ -139,4 +139,77 @@ TEST_SUITE("controller - roundtrips")
             CHECK_EQ(resp2->result(), malloy::http::status::ok);
         });
     }
+
+    TEST_CASE("Sub-router added by move outlives the original router object")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr auto addr = "127.0.0.1";
+            constexpr uint16_t port = 55125;
+
+            malloy::controller::config general_cfg;
+            general_cfg.logger = spdlog::default_logger();
+
+            mc::controller::config cli_cfg{general_cfg};
+            ms::routing_context::config serve_cfg{general_cfg};
+            serve_cfg.connection_logger = spdlog::default_logger();
+            serve_cfg.agent_string = "test-serve";
+            serve_cfg.interface = addr;
+            serve_cfg.port = port;
+
+            mc::controller cli_ctrl{cli_cfg};
+            ms::routing_context serve_ctrl{serve_cfg};
+
+            {
+                auto sub = std::make_unique<ms::router>(nullptr);
+                sub->add(malloy::http::method::get, "/x", [](auto&&) {
+                    return malloy::http::generator::ok();
+                });
+                serve_ctrl.router().add_subrouter("/sub", std::move(*sub));
+            }
+
+            auto server_session = start(std::move(serve_ctrl));
+            auto client_session = start(cli_ctrl);
+
+            auto resp1 = co_await cli_ctrl.http_request(malloy::http::request<>{malloy::http::method::get, addr, port, "/sub/x"});
+            REQUIRE(resp1);
+            CHECK_EQ(resp1->result(), malloy::http::status::ok);
+            CHECK_EQ((*resp1)[malloy::http::field::server], "test-serve");
+        });
+    }
+
+    TEST_CASE("Routing context does not need to outlive start()")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr auto addr = "127.0.0.1";
+            constexpr uint16_t port = 55126;
+
+            malloy::controller::config general_cfg;
+            general_cfg.logger = spdlog::default_logger();
+
+            mc::controller::config cli_cfg{general_cfg};
+            mc::controller cli_ctrl{cli_cfg};
+
+            const auto make_ctx = [&]() {
+                ms::routing_context::config serve_cfg{general_cfg};
+                serve_cfg.connection_logger = spdlog::default_logger();
+                serve_cfg.agent_string = "test-serve-with-a-string-long-enough-to-not-fit-into-sso";
+                serve_cfg.interface = addr;
+                serve_cfg.port = port;
+
+                ms::routing_context ctx{serve_cfg};
+                ctx.router().add(malloy::http::method::get, "/", [](auto&&) {
+                    return malloy::http::generator::ok();
+                });
+                return ctx;
+            };
+
+            auto server_session = start(make_ctx());
+            auto client_session = start(cli_ctrl);
+
+            auto resp = co_await cli_ctrl.http_request(malloy::http::request<>{malloy::http::method::get, addr, port, "/"});
+            REQUIRE(resp);
+            CHECK_EQ(resp->result(), malloy::http::status::ok);
+            CHECK_EQ((*resp)[malloy::http::field::server], "test-serve-with-a-string-long-enough-to-not-fit-into-sso");
+        });
+    }
 }

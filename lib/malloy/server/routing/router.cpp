@@ -13,7 +13,8 @@ router::router(std::shared_ptr<spdlog::logger> logger) :
 }
 
 router::router(std::shared_ptr<spdlog::logger> logger, std::string_view server_str) :
-    m_logger(std::move(logger)), m_server_str{std::move(server_str)}
+    m_logger(std::move(logger)),
+    m_server_str{std::make_shared<std::string>(server_str)}
 {
 }
 
@@ -80,7 +81,7 @@ router::add_subrouter(std::string resource, std::unique_ptr<router> sub_router)
     if (m_logger)
         sub_router->set_logger(m_logger->clone(m_logger->name() + " | " + resource));
 
-    sub_router->set_server_string(m_server_str);
+    sub_router->set_server_string(*m_server_str);
 
     // Add router
     try {
@@ -102,11 +103,11 @@ void
 router::set_server_string(std::string_view str)
 {
     // Nothing to do if the string is the same
-    if (str == m_server_str)
+    if (str == *m_server_str)
         return;
 
     // Assign to this router and propagate through all sub-routers
-    m_server_str = str;
+    *m_server_str = str;
     for (const auto& [_, sub] : m_sub_routers)
         sub->set_server_string(str);
 }
