@@ -32,7 +32,7 @@ bool
 router::add_http_endpoint(std::unique_ptr<endpoint_http>&& ep)
 {
     try {
-        m_endpoints_http.emplace_back(std::move(ep));
+        m_endpoints_http->emplace_back(std::move(ep));
     } catch (const std::exception& e) {
         return log_or_throw(e, spdlog::level::critical, "could not add HTTP endpoint: {}", e.what());
     } catch (...) {
@@ -123,10 +123,10 @@ router::add_preflight(const std::string_view target, http::preflight_config cfg)
     return add(
         malloy::http::method::options,
         target,
-        [cfg = std::move(cfg), this](const auto& req) {
+        [cfg = std::move(cfg), endpts = m_endpoints_http.get()](const auto& req) {    // Don't capture `this` as the router might get moved
             // Look for matching endpoints
             std::vector<const endpoint_http*> endpoints;
-            for (const auto& endpt : m_endpoints_http) {
+            for (const auto& endpt : *endpts) {
                 const auto* matcher = dynamic_cast<const resource_matcher*>(endpt.get());
                 if (matcher && matcher->matches_resource(req)) {
                     endpoints.emplace_back(endpt.get());

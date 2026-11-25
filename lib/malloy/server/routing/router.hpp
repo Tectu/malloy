@@ -497,7 +497,7 @@ namespace malloy::server
     private:
         std::shared_ptr<spdlog::logger> m_logger{nullptr};
         std::unordered_map<std::string, std::unique_ptr<router>> m_sub_routers;
-        std::vector<std::unique_ptr<endpoint_http>> m_endpoints_http;
+        std::unique_ptr<std::vector<std::unique_ptr<endpoint_http>>> m_endpoints_http = std::make_unique<std::vector<std::unique_ptr<endpoint_http>>>();    // Heap allocated so that it doesn't move with the router
         std::vector<std::unique_ptr<endpoint_websocket>> m_endpoints_websocket;
         std::vector<policy_store> m_policies;                           // Access policies for resources
         std::shared_ptr<std::string> m_server_str = std::make_shared<std::string>();    // Shared with the endpoint writers so that it survives moving the router
@@ -549,7 +549,7 @@ namespace malloy::server
             const auto& header = req->header();
 
             // Check routes
-            for (const auto& ep : m_endpoints_http) {
+            for (const auto& ep : *m_endpoints_http) {
                 // Check match
                 if (!ep->matches(header))
                     continue;

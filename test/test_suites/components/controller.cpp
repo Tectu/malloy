@@ -164,6 +164,7 @@ TEST_SUITE("controller - roundtrips")
                 sub->add(malloy::http::method::get, "/x", [](auto&&) {
                     return malloy::http::generator::ok();
                 });
+                sub->add_preflight("/x", ms::http::preflight_config{});
                 serve_ctrl.router().add_subrouter("/sub", std::move(*sub));
             }
 
@@ -174,6 +175,11 @@ TEST_SUITE("controller - roundtrips")
             REQUIRE(resp1);
             CHECK_EQ(resp1->result(), malloy::http::status::ok);
             CHECK_EQ((*resp1)[malloy::http::field::server], "test-serve");
+
+            auto resp2 = co_await cli_ctrl.http_request(malloy::http::request<>{malloy::http::method::options, addr, port, "/sub/x"});
+            REQUIRE(resp2);
+            CHECK_EQ(resp2->result(), malloy::http::status::ok);
+            CHECK_NE((*resp2)["Access-Control-Allow-Methods"].find("GET"), std::string_view::npos);
         });
     }
 
