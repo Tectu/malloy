@@ -40,6 +40,29 @@ TEST_SUITE("components - utils - core - http")
     }
 }
 
+TEST_SUITE("components - core - utils - http - canonical resource")
+{
+    using malloy::http::canonical_resource;
+
+    TEST_CASE("canonical_resource()")
+    {
+        CHECK_EQ(canonical_resource(""), "/");
+        CHECK_EQ(canonical_resource("/"), "/");
+        CHECK_EQ(canonical_resource("/foo/bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo/bar/"), "/foo/bar/");
+        CHECK_EQ(canonical_resource("//foo/bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo//bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/./foo/bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo/x/../bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/../../foo/bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo/bar?"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo/bar?a=b"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo/bar#x"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/%66oo/bar"), "/foo/bar");
+        CHECK_EQ(canonical_resource("/foo%2F..%2Fbar"), "/bar");
+    }
+}
+
 TEST_SUITE("components - core - utils - http - cookies")
 {
 

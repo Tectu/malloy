@@ -7,6 +7,9 @@
 #include <boost/beast/http/message.hpp>
 
 #include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace malloy::http
 {
@@ -23,6 +26,61 @@ namespace malloy::http
             return target;
         else
             return target.substr(0, pos);
+    }
+
+    /**
+     * Get the canonical form of the resource path of a request target.
+     *
+     * @details The query & fragment are dropped, the path is percent-decoded, empty and "." segments are removed and
+     *          ".." segments are resolved. This allows comparing paths which are written differently but refer to the
+     *          same resource (eg. "/foo/bar", "//foo/bar" and "/foo/./bar").
+     *
+     * @param target The request target.
+     * @return The canonical resource path.
+     */
+    [[nodiscard]]
+    inline
+    std::string
+    canonical_resource(std::string_view target)
+    {
+        // Drop query & fragment
+        if (const auto pos = target.find_first_of("?#"); pos != std::string_view::npos)
+            target = target.substr(0, pos);
+
+        // Decode
+        std::string decoded{ target };
+        malloy::url_decode(decoded);
+
+        // Build list of segments
+        std::vector<std::string_view> segments;
+        std::string_view rest{ decoded };
+        while (!rest.empty()) {
+            const auto pos = rest.find('/');
+            const auto segment = rest.substr(0, pos);
+            rest = (pos == std::string_view::npos) ? std::string_view{ } : rest.substr(pos + 1);
+
+            if (segment.empty() || segment == ".")
+                continue;
+
+            if (segment == "..") {
+                if (!segments.empty())
+                    segments.pop_back();
+                continue;
+            }
+
+            segments.emplace_back(segment);
+        }
+
+        // Assemble
+        std::string ret;
+        for (const auto& segment : segments) {
+            ret += '/';
+            ret += segment;
+        }
+        if (ret.empty() || decoded.ends_with('/'))
+            ret += '/';
+
+        return ret;
     }
 
     template<bool isReq, typename Fields>
