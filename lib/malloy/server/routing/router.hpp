@@ -171,7 +171,9 @@ namespace malloy::server
             bool
             process(const boost::beast::http::request_header<>& h, const http::connection_t& conn) const
             {
-                if (!matches(h.target()))
+                // Check both the raw target and its canonical form. Otherwise, a policy could be bypassed by writing the
+                // same resource differently (eg. "//secret", "/./secret" or "/secret?").
+                if (!matches(h.target()) && !matches(malloy::http::canonical_resource(h.target())))
                     return false;
                 else
                     return m_validator->process(h, conn);

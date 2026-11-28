@@ -6,6 +6,8 @@
 #include <boost/asio/ip/tcp.hpp>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <string>
 #include <thread>
@@ -58,6 +60,10 @@ namespace
 
         return ms::routing_context{cfg};
     }
+
+    const auto deny_policy = [](const auto&) -> std::optional<malloy::http::response<>> {
+        return malloy::http::response<>{ malloy::http::status::unauthorized };
+    };
 }
 
 TEST_SUITE("server - requests")
@@ -102,5 +108,36 @@ TEST_SUITE("server - requests")
             "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
         );
         CHECK_EQ(count_responses(resp), 3);
+    }
+
+    TEST_CASE("access policies can not be bypassed")
+    {
+        constexpr std::uint16_t port = 55132;
+
+        // Create some files to serve
+        const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-policies";
+        std::filesystem::create_directories(doc_root / "secret");
+        std::ofstream{ doc_root / "secret" / "flag.txt" } << "flag";
+        std::ofstream{ doc_root / "private.txt" } << "private";
+        std::ofstream{ doc_root / "public.txt" } << "public";
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_policy("/secret/.*", deny_policy);
+        ctx.router().add_policy("/private\\.txt", deny_policy);
+        ctx.router().add_file_serving("/", doc_root);
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\n\r\n");
+        };
+
+        CHECK(get("/public.txt").starts_with("HTTP/1.1 200"));
+
+        for (const std::string_view target : { "/secret/flag.txt", "//secret/flag.txt", "/./secret/flag.txt", "/secret//flag.txt", "/private.txt", "/private.txt?", "/private.txt?foo=bar", "//private.txt" }) {
+            CAPTURE(target);
+            CHECK(get(target).starts_with("HTTP/1.1 401"));
+        }
+
+        std::filesystem::remove_all(doc_root);
     }
 }
