@@ -456,6 +456,7 @@ namespace malloy::server
         )
         {
             // Handle policy
+            // Note: For WS requests this already happened before the upgrade. See is_handled_by_policies_recursive().
             if constexpr (!isWebsocket) {
                 if (is_handled_by_policies<Derived>(req, connection))
                     return;
@@ -487,6 +488,38 @@ namespace malloy::server
                 handle_ws_request<Derived>(std::move(req), connection);
             else
                 handle_http_request<Derived>(doc_root, std::move(req), connection);
+        }
+
+        /**
+         * Check whether a request is rejected by any access policy of this router or any of the sub-routers that the
+         * request would be forwarded to.
+         *
+         * @note If rejected, the response is sent via the provided connection.
+         *
+         * @param header The request header.
+         * @param connection The HTTP connection.
+         * @return Whether the request was rejected.
+         */
+        [[nodiscard]]
+        bool
+        is_handled_by_policies_recursive(boost::beast::http::request_header<> header, const http::connection_t& connection) const
+        {
+            // This router
+            for (const auto& policy : m_policies) {
+                if (policy.process(header, connection))
+                    return true;
+            }
+
+            // Sub-routers
+            for (const auto& [resource_base, router] : m_sub_routers) {
+                if (!malloy::http::resource_string(header).starts_with(resource_base))
+                    continue;
+
+                malloy::http::chop_resource(header, resource_base);
+                return router->is_handled_by_policies_recursive(std::move(header), connection);
+            }
+
+            return false;
         }
 
         [[nodiscard]]

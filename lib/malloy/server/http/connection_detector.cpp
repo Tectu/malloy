@@ -64,6 +64,12 @@ public:
         handle<false>(root, req, conn);
     }
 
+    bool
+    websocket_rejected_by_policy(const req_t& req, http_conn_t conn) override
+    {
+        return m_router->is_handled_by_policies_recursive(req->header(), conn);
+    }
+
 private:
     router_t m_router;
 

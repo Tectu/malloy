@@ -140,4 +140,31 @@ TEST_SUITE("server - requests")
 
         std::filesystem::remove_all(doc_root);
     }
+
+    TEST_CASE("access policies apply to websocket upgrades")
+    {
+        constexpr std::uint16_t port = 55133;
+
+        bool handler_invoked = false;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_policy("/ws", deny_policy);
+        ctx.router().add_websocket("/ws", [&](const auto&, const auto&) {
+            handler_invoked = true;
+        });
+        auto session = start(std::move(ctx));
+
+        const auto resp = raw_request(
+            port,
+            "GET /ws HTTP/1.1\r\n"
+            "Host: x\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "\r\n"
+        );
+        CHECK(resp.starts_with("HTTP/1.1 401"));
+        CHECK_FALSE(handler_invoked);
+    }
 }

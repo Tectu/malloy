@@ -138,6 +138,10 @@ namespace malloy::server::http
             virtual
             void
             http(const path& root, const req_t& req, http_conn_t) = 0;
+
+            virtual
+            bool
+            websocket_rejected_by_policy(const req_t& req, http_conn_t) = 0;
         };
 
         /**
@@ -338,6 +342,10 @@ namespace malloy::server::http
         {
             // Check if this is a WS request
             if (is_ws) {
+                // Access policies apply to WS requests too. Check them while we still own the stream so that we can respond.
+                if (m_router->websocket_rejected_by_policy(gen, derived().shared_from_this()))
+                    return;
+
                 m_logger->info("upgrading HTTP connection to WS connection");
 
                 // Create a websocket connection, transferring ownership
