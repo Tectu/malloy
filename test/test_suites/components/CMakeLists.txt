@@ -17,4 +17,5 @@ target_sources(
         utils_core.cpp
         utils_core_http.cpp
         controller.cpp
+        server_requests.cpp
 )

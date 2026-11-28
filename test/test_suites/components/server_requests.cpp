@@ -1,0 +1,106 @@
+#include "../../test.hpp"
+
+#include <malloy/server/routing_context.hpp>
+#include <malloy/server/routing/router.hpp>
+
+#include <boost/asio/ip/tcp.hpp>
+
+#include <chrono>
+#include <iterator>
+#include <string>
+#include <thread>
+
+namespace ms = malloy::server;
+
+namespace
+{
+    constexpr auto addr = "127.0.0.1";
+
+    /**
+     * Sends raw data to the server and returns everything received until the server closes the connection (or a timeout).
+     */
+    std::string
+    raw_request(const std::uint16_t port, const std::string_view data, const std::string_view data_delayed = { })
+    {
+        boost::asio::ip::tcp::iostream s;
+        s.expires_after(std::chrono::seconds(1));
+        s.connect(addr, std::to_string(port));
+        s << data;
+        s.flush();
+
+        if (!data_delayed.empty()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            s << data_delayed;
+            s.flush();
+        }
+
+        return { std::istreambuf_iterator<char>(s), { } };
+    }
+
+    std::size_t
+    count_responses(const std::string_view str)
+    {
+        std::size_t cnt = 0;
+        for (auto pos = str.find("HTTP/1.1 "); pos != std::string_view::npos; pos = str.find("HTTP/1.1 ", pos + 1))
+            cnt++;
+
+        return cnt;
+    }
+
+    ms::routing_context
+    make_ctx(const std::uint16_t port)
+    {
+        ms::routing_context::config cfg;
+        cfg.logger = spdlog::default_logger();
+        cfg.connection_logger = spdlog::default_logger();
+        cfg.interface = addr;
+        cfg.port = port;
+
+        return ms::routing_context{cfg};
+    }
+}
+
+TEST_SUITE("server - requests")
+{
+    TEST_CASE("request body is never interpreted as a new request")
+    {
+        constexpr std::uint16_t port = 55130;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        auto session = start(std::move(ctx));
+
+        constexpr std::string_view smuggled = "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        const std::string req =
+            "POST /unknown HTTP/1.1\r\n"
+            "Host: x\r\n"
+            "Content-Length: " + std::to_string(smuggled.size()) + "\r\n"
+            "\r\n";
+
+        // Send the body separately so that it's not already in the buffer when the header gets parsed
+        const auto resp = raw_request(port, req, smuggled);
+        CHECK_EQ(count_responses(resp), 1);
+        CHECK(resp.starts_with("HTTP/1.1 400"));
+    }
+
+    TEST_CASE("pipelined requests are all handled")
+    {
+        constexpr std::uint16_t port = 55131;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        auto session = start(std::move(ctx));
+
+        const auto resp = raw_request(
+            port,
+            "GET /ok HTTP/1.1\r\nHost: x\r\n\r\n"
+            "GET /ok HTTP/1.1\r\nHost: x\r\n\r\n"
+            "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        );
+        CHECK_EQ(count_responses(resp), 3);
+    }
+}

@@ -67,8 +67,9 @@ namespace malloy::server::http
                 parser->get().base() = m_header;
                 std::invoke(setup, parser->get().body());
 
+                // Note: We're reading into the connection's buffer so that any data following the body (eg. pipelined requests) is not lost.
                 boost::beast::http::async_read(
-                    m_parent->derived().m_stream, m_buffer, *parser,
+                    m_parent->derived().m_stream, m_parent->m_buffer, *parser,
                     [_ = m_parent,
                         done = std::forward<Callback>(done),
                         p = parser, this_ = this->shared_from_this(),
@@ -78,6 +79,8 @@ namespace malloy::server::http
                             m_parent->m_logger->error("failed to read http request body: '{}'", ec.message());
                             return;
                         }
+
+                        m_parent->m_body_pending = false;
 
                         try {
                             done(malloy::http::request<Body>{p->release()});
@@ -100,8 +103,7 @@ namespace malloy::server::http
             }
 
         private:
-            request_generator(h_parser_t hparser, header_t header, std::shared_ptr<connection> parent, boost::beast::flat_buffer buff) :
-                m_buffer{ std::move(buff) },
+            request_generator(h_parser_t hparser, header_t header, std::shared_ptr<connection> parent) :
                 m_parser{ std::move(hparser) },
                 m_header{ std::move(header) },
                 m_parent{ std::move(parent) }
@@ -109,7 +111,6 @@ namespace malloy::server::http
                 assert(m_parent); // ToDo: Should this be BOOST_ASSERT?
             }
 
-            boost::beast::flat_buffer m_buffer;
             h_parser_t m_parser;
             header_t m_header;
             std::shared_ptr<connection> m_parent;
@@ -207,6 +208,11 @@ namespace malloy::server::http
         void
         do_write(boost::beast::http::message<isRequest, Body, Fields>&& msg)
         {
+            // If nobody read the request body, it's still sitting in the stream. We cannot continue reading
+            // the next request from this connection as the body would be interpreted as a new request.
+            if (m_body_pending)
+                msg.keep_alive(false);
+
             // The lifetime of the message has to extend
             // for the duration of the async operation so
             // we use a shared_ptr to manage it.
@@ -271,6 +277,7 @@ namespace malloy::server::http
         std::shared_ptr<const std::filesystem::path> m_doc_root;
         std::shared_ptr<handler> m_router;
         std::shared_ptr<void> m_response;
+        bool m_body_pending = false;
 
         // Pointer to allow handoff to generator since it cannot be copied or moved
         typename request_generator::h_parser_t m_parser;
@@ -305,8 +312,11 @@ namespace malloy::server::http
             // Get the header
             auto header = m_parser->get().base();
 
+            // Keep track of whether the request body still needs to be read
+            m_body_pending = !m_parser->is_done();
+
             // Parse the request into something more useful from hereon
-            auto gen = std::shared_ptr<request_generator>{new request_generator{  std::move(m_parser), std::move(header), derived().shared_from_this(), std::move(m_buffer) }}; // Private ctor
+            auto gen = std::shared_ptr<request_generator>{new request_generator{  std::move(m_parser), std::move(header), derived().shared_from_this() }}; // Private ctor
 
             // Hand over to the router
             // Any exception thrown by a handler, policy or filter ends up here. Don't let it take down the server.
