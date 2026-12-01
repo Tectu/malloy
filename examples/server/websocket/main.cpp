@@ -13,6 +13,7 @@ int main()
     setup_example_config(cfg);
     cfg.interface   = "127.0.0.1";
     cfg.port        = 8080;
+    cfg.allow_plain = true;     // Serve both the plain & secure websocket client examples
 
     // Create malloy controller
     malloy::server::routing_context c{cfg};
