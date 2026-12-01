@@ -171,11 +171,10 @@ form::parse_urlencoded(const malloy::http::request<>& req)
 
     try {
         // Split pairs
-        const std::vector<std::string_view> pairs = split(req.body(), "&"sv);
-        for (const std::string_view& pair_str : pairs) {
+        for_each_split(req.body(), "&"sv, [&fd](const std::string_view pair_str) {
             const std::vector<std::string_view> pair = split(pair_str, "="sv);
             if (pair.size() != 2)
-                continue;
+                return;
 
             // Perform URL decoding
             std::string value{ pair[1] };
@@ -188,7 +187,7 @@ form::parse_urlencoded(const malloy::http::request<>& req)
 
             // Record
             fd.fields.emplace_back(std::move(ffd));
-        }
+        });
     }
     catch (const std::exception&) {
         return { };
@@ -260,11 +259,11 @@ form::parse_plain(const malloy::http::request<>& req)
 
     try {
         // Each field is encoded as: {key}={value}\r\n
-        for (const std::string_view& line : split(req.body(), "\r\n"sv)) {
+        for_each_split(req.body(), "\r\n"sv, [&fd](const std::string_view line) {
             // Retrieve key/value
             const auto& pair = split(line, "="sv);
             if (pair.size() != 2)
-                continue;
+                return;
             const std::string_view& name = pair[0];
             const std::string_view& value = pair[1];
 
@@ -275,7 +274,7 @@ form::parse_plain(const malloy::http::request<>& req)
 
             // Record
             fd.fields.emplace_back(std::move(ffd));
-        }
+        });
     }
     catch (const std::exception&) {
         return { };

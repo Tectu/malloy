@@ -71,6 +71,22 @@ TEST_SUITE("components - utils - core")
         }
     }
 
+    TEST_CASE("lazy string splitting")
+    {
+        const auto collect = [](const std::string_view str, const std::string_view delimiter) {
+            std::vector<std::string_view> parts;
+            malloy::for_each_split(str, delimiter, [&parts](const std::string_view part) { parts.emplace_back(part); });
+            return parts;
+        };
+
+        CHECK(collect("", "&").empty());
+        CHECK(collect("&&&&", "&").empty());
+        CHECK_EQ(collect("foo", ""), std::vector<std::string_view>{ "foo" });
+        CHECK_EQ(collect("a=1&b=2", "&"), std::vector<std::string_view>{ "a=1", "b=2" });
+        CHECK_EQ(collect("&&a=1&&&b=2&", "&"), std::vector<std::string_view>{ "a=1", "b=2" });
+        CHECK_EQ(collect("foo\r\nbar\r\n\r\nbaz", "\r\n"), std::vector<std::string_view>{ "foo", "bar", "baz" });
+    }
+
     TEST_CASE("URL decoding")
     {
         /**

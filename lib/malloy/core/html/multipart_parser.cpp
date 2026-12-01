@@ -106,12 +106,17 @@ multipart_parser::parse_part(const std::string_view part_raw)
         return { };
 
     // Line-by-line
+    // Note: Only look at the header lines. Don't split the content (which might be a large file).
     std::string_view::size_type char_counter = 0;
     bool found_content = false;
-    const auto &lines = split(part_raw, "\r\n");
-    for (const std::string_view &line : lines) {
+    while (char_counter < part_raw.size()) {
+        const auto eol = part_raw.find("\r\n", char_counter);
+        if (eol == std::string_view::npos)
+            break;
+        const std::string_view line = part_raw.substr(char_counter, eol - char_counter);
+
         // Keep track of how many characters we already processed
-        char_counter += line.size() + 2;    // +2 for \r\n which was stripped in the split
+        char_counter = eol + 2;
 
         // Get Content-Disposition
         if (line.starts_with(str_disposition)) {

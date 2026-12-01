@@ -5,8 +5,10 @@
 #include <boost/beast/core/buffers_to_string.hpp>
 
 #include <cctype>
+#include <concepts>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 
 namespace malloy
 {
@@ -121,6 +123,39 @@ namespace malloy
         }
 
         return parts;
+    }
+
+    /**
+     * Split a string and invoke a function for each non-empty part.
+     *
+     * @details Unlike split(), this does not build a container holding all parts.
+     *
+     * @param str The string to split.
+     * @param delimiter The delimiter.
+     * @param func The function to invoke for each part.
+     */
+    template<std::invocable<std::string_view> Func>
+    void
+    for_each_split(const std::string_view str, const std::string_view delimiter, Func&& func)
+    {
+        // Sanity check delimiter
+        if (delimiter.empty()) {
+            if (!str.empty())
+                func(str);
+            return;
+        }
+
+        std::string_view::size_type pos = 0;
+        while (pos < str.size()) {
+            const auto pos_found = str.find(delimiter, pos);
+            const auto part = str.substr(pos, pos_found == std::string_view::npos ? std::string_view::npos : pos_found - pos);
+            if (!part.empty())
+                func(part);
+
+            if (pos_found == std::string_view::npos)
+                break;
+            pos = pos_found + delimiter.size();
+        }
     }
 
     /**
