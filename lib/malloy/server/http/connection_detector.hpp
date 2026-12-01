@@ -1,5 +1,6 @@
 #pragma once
 
+#include "connection_config.hpp"
 #include "../../core/tcp/stream.hpp"
 
 #include <boost/beast/core.hpp>
@@ -47,7 +48,7 @@ namespace malloy::server::http
             std::shared_ptr<boost::asio::ssl::context> ctx,
             std::shared_ptr<const std::filesystem::path> doc_root,
             std::shared_ptr<malloy::server::router> router,
-            std::string agent_string
+            connection_config cfg
         );
 
         /**
@@ -63,7 +64,7 @@ namespace malloy::server::http
         boost::beast::flat_buffer m_buffer;
         std::shared_ptr<const std::filesystem::path> m_doc_root;
         std::shared_ptr<malloy::server::router> m_router;
-        std::string m_agent_string;
+        connection_config m_cfg;
 
         void
         on_detect(boost::beast::error_code ec, bool result);

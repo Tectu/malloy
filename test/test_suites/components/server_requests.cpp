@@ -50,9 +50,10 @@ namespace
     }
 
     ms::routing_context
-    make_ctx(const std::uint16_t port)
+    make_ctx(const std::uint16_t port, const std::uint64_t body_limit = 10'000)
     {
         ms::routing_context::config cfg;
+        cfg.request_body_limit = body_limit;
         cfg.logger = spdlog::default_logger();
         cfg.connection_logger = spdlog::default_logger();
         cfg.interface = addr;
@@ -166,5 +167,25 @@ TEST_SUITE("server - requests")
         );
         CHECK(resp.starts_with("HTTP/1.1 401"));
         CHECK_FALSE(handler_invoked);
+    }
+
+    TEST_CASE("request body limit")
+    {
+        constexpr std::uint16_t port = 55134;
+
+        auto ctx = make_ctx(port, 100);
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = req.body();
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        const auto post = [](const std::size_t size) {
+            return raw_request(port, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: " + std::to_string(size) + "\r\n\r\n" + std::string(size, 'a'));
+        };
+
+        CHECK(post(100).starts_with("HTTP/1.1 200"));
+        CHECK(post(101).starts_with("HTTP/1.1 413"));
     }
 }

@@ -65,6 +65,13 @@ namespace malloy::server
              * @details Set as the Server field in http headers
              */
             std::string agent_string{"malloy"};
+
+            /**
+             * The maximum allowed size of a request body in bytes.
+             *
+             * @details Requests with a larger body are rejected.
+             */
+            std::uint64_t request_body_limit = 10'000'000;
         };
 
         explicit routing_context(config cfg);
@@ -156,7 +163,11 @@ namespace malloy::server
                 boost::asio::ip::tcp::endpoint{boost::asio::ip::make_address(ctrl.m_cfg.interface), ctrl.m_cfg.port},
                 std::make_shared<class router>(std::move(ctrl.m_router)),
                 std::make_shared<std::filesystem::path>(ctrl.m_cfg.doc_root),
-                ctrl.m_cfg.agent_string);
+                http::connection_config{
+                    .request_body_limit = ctrl.m_cfg.request_body_limit,
+                    .agent_string = ctrl.m_cfg.agent_string
+                }
+            );
 
             // Run the listener
             l->run();

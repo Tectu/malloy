@@ -6,6 +6,7 @@ target_sources(
 			BASE_DIRS ${MALLOY_SERVER_BASE_DIR}
 			FILES
 				connection.hpp
+				connection_config.hpp
 				connection_detector.hpp
 				connection_plain.hpp
 				connection_t.hpp

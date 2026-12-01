@@ -87,14 +87,14 @@ connection_detector::connection_detector(
     std::shared_ptr<boost::asio::ssl::context> ctx,
     std::shared_ptr<const std::filesystem::path> doc_root,
     std::shared_ptr<malloy::server::router> router,
-    std::string agent_string
+    connection_config cfg
 ) :
     m_logger(std::move(logger)),
     m_stream(std::move(socket)),
     m_ctx(std::move(ctx)),
     m_doc_root(std::move(doc_root)),
     m_router(std::move(router)),
-    m_agent_string{std::move(agent_string)}
+    m_cfg{std::move(cfg)}
 {
     // Sanity check logger
     if (!m_logger)
@@ -157,7 +157,7 @@ connection_detector::on_detect(boost::beast::error_code ec, [[maybe_unused]] boo
             )
         );
     }([this](auto&& conn) {
-        conn->cfg.agent_string = m_agent_string;
+        conn->cfg = m_cfg;
         conn->run();
     });
 }

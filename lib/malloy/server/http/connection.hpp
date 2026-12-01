@@ -1,5 +1,6 @@
 #pragma once
 
+#include "connection_config.hpp"
 #include "connection_t.hpp"
 #include "../websocket/connection.hpp"
 #include "../../core/http/request.hpp"
@@ -75,8 +76,13 @@ namespace malloy::server::http
                         p = parser, this_ = this->shared_from_this(),
                         this
                     ](const auto& ec, auto) {
-                        if (ec && m_parent->m_logger) {    // TODO: see #40
+                        if (ec) {    // TODO: see #40
                             m_parent->m_logger->error("failed to read http request body: '{}'", ec.message());
+
+                            // Let the client know if the body is too large
+                            if (ec == boost::beast::http::error::body_limit)
+                                m_parent->send_payload_too_large();
+
                             return;
                         }
 
@@ -147,16 +153,12 @@ namespace malloy::server::http
         /**
          * Session configuration structure.
          */
-        struct config
-        {
-            std::uint64_t request_body_limit = 100'000'000;    ///< The maximum allowed body request size in bytes.
-            std::string agent_string;                          ///< Agent string to use, set by the controller
-        };
+        using config = connection_config;
 
         /**
          * The connection configuration.
          */
-        struct config cfg;
+        config cfg;
 
         /**
          * Constructor
@@ -310,6 +312,11 @@ namespace malloy::server::http
             // Check for errors
             if (ec) {
                 m_logger->error("on_read(): {}", ec.message());
+
+                // The Content-Length is already checked against the limit when reading the header
+                if (ec == boost::beast::http::error::body_limit)
+                    send_payload_too_large();
+
                 return;
             }
 
@@ -366,6 +373,15 @@ namespace malloy::server::http
                 // Hand over to router
                 m_router->http(*m_doc_root, std::move(gen), derived().shared_from_this());
             }
+        }
+
+        void
+        send_payload_too_large()
+        {
+            malloy::http::response<> resp{ malloy::http::status::payload_too_large };
+            resp.keep_alive(false);
+            resp.prepare_payload();
+            do_write(std::move(resp));
         }
 
         void

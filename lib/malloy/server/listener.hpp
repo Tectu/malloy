@@ -1,5 +1,7 @@
 #pragma once
 
+#include "http/connection_config.hpp"
+
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/error.hpp>
@@ -44,7 +46,7 @@ namespace malloy::server
          * @param endpoint The enpoint to use.
          * @param router The router to use.
          * @param http_doc_root The path to the HTTP doc root.
-         * @param agent_string The HTTP agent string field value.
+         * @param connection_cfg The configuration for HTTP connections.
          */
         listener(
             std::shared_ptr<spdlog::logger> logger,
@@ -54,7 +56,7 @@ namespace malloy::server
             const boost::asio::ip::tcp::endpoint& endpoint,
             std::shared_ptr<malloy::server::router> router,
             std::shared_ptr<const std::filesystem::path> http_doc_root,
-            std::string agent_string
+            http::connection_config connection_cfg
         );
 
         /**
@@ -118,7 +120,7 @@ namespace malloy::server
         boost::asio::steady_timer m_accept_retry_timer;
         std::shared_ptr<malloy::server::router> m_router;
         std::shared_ptr<const std::filesystem::path> m_doc_root;
-        std::string m_agent_string;
+        http::connection_config m_connection_cfg;
 
         /**
          * Start accepting incoming requests.

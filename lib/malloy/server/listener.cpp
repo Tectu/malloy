@@ -15,7 +15,7 @@ listener::listener(
     const boost::asio::ip::tcp::endpoint& endpoint,
     std::shared_ptr<server::router> router,
     std::shared_ptr<const std::filesystem::path> http_doc_root,
-    std::string agent_string
+    http::connection_config connection_cfg
 ) :
     m_logger(std::move(logger)),
     m_connection_logger(std::move(connection_logger)),
@@ -25,7 +25,7 @@ listener::listener(
     m_accept_retry_timer(m_acceptor.get_executor()),
     m_router(std::move(router)),
     m_doc_root(std::move(http_doc_root)),
-    m_agent_string{std::move(agent_string)}
+    m_connection_cfg{std::move(connection_cfg)}
 {
     boost::beast::error_code ec;
 
@@ -153,7 +153,7 @@ listener::on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket so
         m_tls_ctx,
         m_doc_root,
         m_router,
-        m_agent_string
+        m_connection_cfg
     );
 
     // Run the HTTP connection
