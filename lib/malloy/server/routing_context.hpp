@@ -72,6 +72,11 @@ namespace malloy::server
              * @details Requests with a larger body are rejected.
              */
             std::uint64_t request_body_limit = 10'000'000;
+
+            /**
+             * Whether to also accept plain (non-TLS) connections if TLS is enabled.
+             */
+            bool allow_plain = false;
         };
 
         explicit routing_context(config cfg);
@@ -165,7 +170,8 @@ namespace malloy::server
                 std::make_shared<std::filesystem::path>(ctrl.m_cfg.doc_root),
                 http::connection_config{
                     .request_body_limit = ctrl.m_cfg.request_body_limit,
-                    .agent_string = ctrl.m_cfg.agent_string
+                    .agent_string = ctrl.m_cfg.agent_string,
+                    .allow_plain = ctrl.m_cfg.allow_plain
                 }
             );
 

@@ -1,4 +1,5 @@
 #include "../../test.hpp"
+#include "../../tls_data.hpp"
 
 #include <malloy/server/routing_context.hpp>
 #include <malloy/server/routing/router.hpp>
@@ -188,4 +189,44 @@ TEST_SUITE("server - requests")
         CHECK(post(100).starts_with("HTTP/1.1 200"));
         CHECK(post(101).starts_with("HTTP/1.1 413"));
     }
+
+#if MALLOY_FEATURE_TLS
+    TEST_CASE("plain connections on TLS listener")
+    {
+        constexpr std::string_view req = "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+
+        const auto start_server = [](const std::uint16_t port, const bool allow_plain) {
+            ms::routing_context::config cfg;
+            cfg.logger = spdlog::default_logger();
+            cfg.connection_logger = spdlog::default_logger();
+            cfg.interface = addr;
+            cfg.port = port;
+            cfg.allow_plain = allow_plain;
+
+            ms::routing_context ctx{cfg};
+            REQUIRE(ctx.init_tls(std::string{ malloy::tests::embedded::tls_cert }, std::string{ malloy::tests::embedded::tls_key }));
+            ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+                return malloy::http::generator::ok();
+            });
+
+            return start(std::move(ctx));
+        };
+
+        SUBCASE("rejected by default")
+        {
+            constexpr std::uint16_t port = 55135;
+            auto session = start_server(port, false);
+
+            CHECK(raw_request(port, req).empty());
+        }
+
+        SUBCASE("accepted if allowed")
+        {
+            constexpr std::uint16_t port = 55136;
+            auto session = start_server(port, true);
+
+            CHECK(raw_request(port, req).starts_with("HTTP/1.1 200"));
+        }
+    }
+#endif
 }

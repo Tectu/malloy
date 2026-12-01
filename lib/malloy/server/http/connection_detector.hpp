@@ -68,6 +68,9 @@ namespace malloy::server::http
 
         void
         on_detect(boost::beast::error_code ec, bool result);
+
+        void
+        launch(auto&& conn);
     };
 
 }

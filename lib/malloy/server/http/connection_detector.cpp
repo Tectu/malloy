@@ -127,37 +127,44 @@ connection_detector::on_detect(boost::beast::error_code ec, [[maybe_unused]] boo
         return;
     }
 
-    // ToDo: Check whether it's okay to fall back to a plain session if a handshake was detected
-    //       Currently we'd do this if no TLS context was provided.
-
-    [&, this](auto&& cb) {
 #if MALLOY_FEATURE_TLS
-        if (result && m_ctx) {
-            // Launch TLS connection
-            cb(
-                std::make_shared<connection_tls>(
-                    m_logger,
-                    m_stream.release_socket(),
-                    m_ctx,
-                    std::move(m_buffer),
-                    m_doc_root,
-                    std::make_shared<router_adaptor<connection_tls>>(m_router)
-                )
-            );
-        }
-#endif
-
-        cb(
-            std::make_shared<connection_plain>(
+    // TLS connection
+    if (result && m_ctx) {
+        launch(
+            std::make_shared<connection_tls>(
                 m_logger,
                 m_stream.release_socket(),
+                m_ctx,
                 std::move(m_buffer),
                 m_doc_root,
-                std::make_shared<router_adaptor<connection_plain>>(m_router)
+                std::make_shared<router_adaptor<connection_tls>>(m_router)
             )
         );
-    }([this](auto&& conn) {
-        conn->cfg = m_cfg;
-        conn->run();
-    });
+        return;
+    }
+
+    // Don't serve plain connections on a TLS listener unless explicitly allowed
+    if (m_ctx && !m_cfg.allow_plain) {
+        m_logger->info("rejecting plain connection on TLS listener.");
+        return;
+    }
+#endif
+
+    // Plain connection
+    launch(
+        std::make_shared<connection_plain>(
+            m_logger,
+            m_stream.release_socket(),
+            std::move(m_buffer),
+            m_doc_root,
+            std::make_shared<router_adaptor<connection_plain>>(m_router)
+        )
+    );
+}
+
+void
+connection_detector::launch(auto&& conn)
+{
+    conn->cfg = m_cfg;
+    conn->run();
 }
