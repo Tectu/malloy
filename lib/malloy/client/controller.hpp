@@ -444,8 +444,10 @@ namespace malloy::client
         {
             // Check TLS context
             if constexpr (UseTLS) {
-                if (auto ec = tls_context_valid(); !ec)
+                if (auto ec = tls_context_valid(); !ec) {
+                    std::invoke(std::forward<decltype(handler)>(handler), ec.error(), std::shared_ptr<websocket::connection>{nullptr});
                     return;
+                }
             }
 
             // Create connection
