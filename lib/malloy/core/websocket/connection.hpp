@@ -140,10 +140,13 @@ namespace malloy::websocket
             // Set the timeout for the operation
             m_ws.get_lowest_layer([](auto& stream) { stream.expires_after(std::chrono::seconds(30)); });
 
+            // The hostname which was resolved (if any)
+            std::string host_name = target.empty() ? std::string{ } : target.begin()->host_name();
+
             // Connect
             m_ws.async_connect(
                 target,
-                [this, me = this->shared_from_this(), done = std::forward<Callback>(done), resource](auto ec, boost::asio::ip::tcp::resolver::results_type::endpoint_type ep) mutable {
+                [this, me = this->shared_from_this(), done = std::forward<Callback>(done), resource, host_name = std::move(host_name)](auto ec, boost::asio::ip::tcp::resolver::results_type::endpoint_type ep) mutable {
                     if (ec) {
                         done(ec);
                     }
@@ -151,6 +154,7 @@ namespace malloy::websocket
                         me->on_connect(
                             ec,
                             ep,
+                            host_name,
                             resource,
                             [this, done = std::forward<Callback>(done)](auto ec) mutable {
                                 if (!ec)
@@ -404,6 +408,7 @@ namespace malloy::websocket
         on_connect(
             boost::beast::error_code ec,
             boost::asio::ip::tcp::resolver::results_type::endpoint_type ep,
+            const std::string& host_name,
             const std::string& resource,
             concepts::accept_handler auto&& on_handshake)
         {
@@ -420,7 +425,7 @@ namespace malloy::websocket
             // Update the m_host string. This will provide the value of the
             // Host HTTP header during the WebSocket handshake.
             // See https://tools.ietf.org/html/rfc7230#section-5.4
-            const std::string host = fmt::format("{}:{}", ep.address().to_string(), ep.port());
+            const std::string host = fmt::format("{}:{}", host_name.empty() ? ep.address().to_string() : host_name, ep.port());
 
 #if MALLOY_FEATURE_TLS
             if constexpr (isClient) {

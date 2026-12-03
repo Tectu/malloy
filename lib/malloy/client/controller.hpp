@@ -433,6 +433,34 @@ namespace malloy::client
             std::unreachable();
         }
 
+#if MALLOY_FEATURE_TLS
+        /**
+         * Set the hostname used for SNI and for the certificate verification of a TLS connection.
+         *
+         * @param ssl The OpenSSL handle.
+         * @param host The hostname (or IP address).
+         * @return The error code (if any).
+         */
+        static
+        malloy::error_code
+        set_tls_hostname(SSL* ssl, const std::string& host)
+        {
+            // SNI is not allowed for IP addresses (RFC 6066)
+            boost::system::error_code ip_ec;
+            boost::asio::ip::make_address(host, ip_ec);
+            if (ip_ec) {
+                if (!SSL_set_tlsext_host_name(ssl, host.c_str()))
+                    return { static_cast<int>(::ERR_get_error()), boost::asio::error::get_ssl_category() };
+            }
+
+            // Specify the expected hostname for the peer certificate verification
+            if (!SSL_set1_host(ssl, host.c_str()))
+                return { static_cast<int>(::ERR_get_error()), boost::asio::error::get_ssl_category() };
+
+            return { };
+        }
+#endif
+
         template<bool UseTLS>
         void
         make_ws_connection(
@@ -455,20 +483,30 @@ namespace malloy::client
             resolver->async_resolve(
                 host,
                 std::to_string(port),
-                [this, resolver, done = std::forward<decltype(handler)>(handler), resource](auto ec, auto results) mutable {
+                [this, resolver, done = std::forward<decltype(handler)>(handler), resource, host](auto ec, auto results) mutable {
                     if (ec)
                         std::invoke(std::forward<decltype(done)>(done), ec, std::shared_ptr<websocket::connection>{nullptr});
                     else {
-                        auto conn = websocket::connection::make(m_cfg.logger->clone("connection"), [this]() -> malloy::websocket::stream {
+                        // Create stream
+                        auto stream = [this, &host]() -> std::expected<malloy::websocket::stream, malloy::error_code> {
 #if MALLOY_FEATURE_TLS
                             if constexpr (UseTLS) {
-                                return malloy::websocket::stream{boost::beast::ssl_stream<malloy::tcp::stream<>>{
-                                    malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}, *m_tls_ctx}};
+                                boost::beast::ssl_stream<malloy::tcp::stream<>> s{ malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}, *m_tls_ctx };
+                                if (auto ec = set_tls_hostname(s.native_handle(), host); ec)
+                                    return std::unexpected(ec);
+
+                                return malloy::websocket::stream{ std::move(s) };
                             }
                             else
 #endif
                                 return malloy::websocket::stream{malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}};
-                        }(), m_cfg.user_agent);
+                        }();
+                        if (!stream) {
+                            std::invoke(std::forward<decltype(done)>(done), stream.error(), std::shared_ptr<websocket::connection>{nullptr});
+                            return;
+                        }
+
+                        auto conn = websocket::connection::make(m_cfg.logger->clone("connection"), std::move(*stream), m_cfg.user_agent);
 
                         conn->connect(results, resource, [conn, done = std::forward<decltype(done)>(done)](auto ec) mutable {
                             if (ec)
