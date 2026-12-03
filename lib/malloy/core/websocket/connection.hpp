@@ -153,7 +153,8 @@ namespace malloy::websocket
                             ep,
                             resource,
                             [this, done = std::forward<Callback>(done)](auto ec) mutable {
-                                go_active();
+                                if (!ec)
+                                    go_active();
                                 std::invoke(std::forward<decltype(done)>(done), ec);
                             }
                         );
@@ -410,6 +411,7 @@ namespace malloy::websocket
 
             if (ec) {
                 m_logger->error("on_connect(): {}", ec.message());
+                on_handshake(ec);
                 return;
             }
 
@@ -428,8 +430,10 @@ namespace malloy::websocket
                         boost::asio::ssl::stream_base::handshake_type::client,
                         [on_handshake = std::forward<decltype(on_handshake)>(on_handshake), resource, host, me = this->shared_from_this()](auto ec) mutable
                         {
-                            if (ec)
+                            if (ec) {
                                 on_handshake(ec);
+                                return;
+                            }
 
                             me->on_ready_for_handshake(host, resource, std::forward<decltype(on_handshake)>(on_handshake));
                         }
