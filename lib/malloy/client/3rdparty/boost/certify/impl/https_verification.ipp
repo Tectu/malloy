@@ -13,6 +13,44 @@ namespace certify
 namespace detail
 {
 
+// malloy: X509_verify_cert() fails before it gets to check the peer identity (hostname / IP address) if it cannot
+//         build the chain. The native verification (Windows / macOS) used as a fallback only verifies the chain.
+//         Therefore, we need to check the identity ourselves.
+inline bool
+verify_peer_identity(::X509_STORE_CTX* ctx) noexcept
+{
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    auto* param = ::X509_STORE_CTX_get0_param(ctx);
+    auto* cert = ::X509_STORE_CTX_get0_cert(ctx);
+    if (!param || !cert)
+        return false;
+
+    // Hostname(s)
+    if (::X509_VERIFY_PARAM_get0_host(param, 0)) {
+        const auto flags = ::X509_VERIFY_PARAM_get_hostflags(param);
+        for (int i = 0; const char* host = ::X509_VERIFY_PARAM_get0_host(param, i); ++i) {
+            if (::X509_check_host(cert, host, 0, flags, nullptr) == 1)
+                return true;
+        }
+        return false;
+    }
+
+    // IP address
+    if (char* ip = ::X509_VERIFY_PARAM_get1_ip_asc(param)) {
+        const bool ok = ::X509_check_ip_asc(cert, ip, 0) == 1;
+        ::OPENSSL_free(ip);
+        return ok;
+    }
+
+    // Nothing to check against
+    return true;
+#else
+    // Can't retrieve the expected identity. Fail closed.
+    (void)ctx;
+    return false;
+#endif
+}
+
 extern "C" BOOST_CERTIFY_DECL int
 verify_server_certificates(::X509_STORE_CTX* ctx, void*) noexcept
 {
@@ -25,6 +63,11 @@ verify_server_certificates(::X509_STORE_CTX* ctx, void*) noexcept
          err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY) &&
         detail::verify_certificate_chain(ctx))
     {
+        if (!verify_peer_identity(ctx)) {
+            ::X509_STORE_CTX_set_error(ctx, X509_V_ERR_HOSTNAME_MISMATCH);
+            return false;
+        }
+
         ::X509_STORE_CTX_set_error(ctx, X509_V_OK);
         return true;
     }
