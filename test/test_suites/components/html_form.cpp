@@ -3,6 +3,8 @@
 #include <malloy/core/html/form.hpp>
 #include <malloy/core/html/form_renderer.hpp>
 
+#include <algorithm>
+
 using namespace malloy;
 
 TEST_SUITE("components - html - form")
@@ -46,6 +48,29 @@ TEST_SUITE("components - html - form")
         const auto html = form_renderer_basic{}.render(f);
         CHECK_EQ(html.find("<script>"), std::string::npos);
         CHECK_NE(html.find("value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""), std::string::npos);
+    }
+
+    TEST_CASE("populating does not fill in password fields")
+    {
+        using namespace malloy::html;
+
+        form f{ malloy::http::method::post, "/form", form::encoding::url };
+        f.add_field({ .name = "username", .type = "text" });
+        f.add_field({ .name = "password", .type = "password" });
+
+        form_data fd;
+        fd.fields.push_back({ .name = "username", .content = "user" });
+        fd.fields.push_back({ .name = "password", .content = "secret" });
+        f.populate(fd);
+
+        const auto value = [&f](const std::string_view name) {
+            const auto fields = f.fields();
+            const auto it = std::ranges::find(fields, name, &form_field::name);
+            REQUIRE(it != std::cend(fields));
+            return it->value;
+        };
+        CHECK_EQ(value("username"), "user");
+        CHECK(value("password").empty());
     }
 
 }

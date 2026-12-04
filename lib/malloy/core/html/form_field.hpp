@@ -45,7 +45,8 @@ namespace malloy::html
         void
         populate(const form_field_data& data)
         {
-            if (data.type == "password" || data.type == "file")
+            // Note: Check the type of this field, not the (client supplied) type of the data
+            if (type == "password" || type == "file")
                 return;
 
             value = data.content;
