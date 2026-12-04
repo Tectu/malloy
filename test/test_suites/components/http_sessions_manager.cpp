@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <set>
+#include <thread>
+#include <vector>
 
 using namespace malloy::http::sessions;
 
@@ -30,5 +32,35 @@ TEST_SUITE("components - http - sessions - manager")
         }
 
         CHECK_EQ(ids.size(), 100);
+    }
+
+    TEST_CASE("concurrent access")
+    {
+        manager mgr{ std::make_shared<storage_memory>() };
+
+        malloy::http::request<> req;
+        malloy::http::response<> resp;
+        const auto ses = mgr.start(req, resp);
+        REQUIRE(ses);
+
+        std::vector<std::jthread> threads;
+        for (std::size_t t = 0; t < 4; ++t) {
+            threads.emplace_back([&ses, t] {
+                for (std::size_t i = 0; i < 10'000; ++i) {
+                    const std::string key = std::to_string(t) + "-" + std::to_string(i % 100);
+                    ses->set(key, "value");
+                    (void)ses->get(key);
+                    (void)ses->remove(key);
+                }
+            });
+        }
+        threads.emplace_back([&mgr] {
+            for (std::size_t i = 0; i < 1'000; ++i)
+                (void)mgr.destroy_expired(std::chrono::hours(1));
+        });
+        threads.clear();
+
+        CHECK(ses->set("foo", "bar"));
+        CHECK_EQ(ses->get("foo"), "bar");
     }
 }

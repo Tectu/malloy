@@ -3,7 +3,9 @@
 #include "types.hpp"
 #include "../cookie.hpp"
 
+#include <atomic>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <optional>
@@ -92,6 +94,7 @@ namespace malloy::http::sessions
             if (key.empty() || value.empty())
                 return false;
 
+            std::lock_guard lock{ m_mutex };
             update_access_time();
             return storage_set(key, std::move(value));
         }
@@ -109,6 +112,7 @@ namespace malloy::http::sessions
             if (key.empty())
                 return std::nullopt;
 
+            std::lock_guard lock{ m_mutex };
             update_access_time();
             const auto& value_opt = storage_get(key);
 
@@ -133,6 +137,7 @@ namespace malloy::http::sessions
             if (key.empty())
                 return false;
 
+            std::lock_guard lock{ m_mutex };
             update_access_time();
             return storage_remove(key);
         }
@@ -220,6 +225,7 @@ namespace malloy::http::sessions
 
     private:
         id_type m_id;
+        std::mutex m_mutex;     // Sessions are shared between connections (and therefore threads)
     };
 
     /**
@@ -254,7 +260,7 @@ namespace malloy::http::sessions
         time_point_t
         access_time() const noexcept
         {
-            return m_access_time;
+            return m_access_time.load();
         }
 
         /**
@@ -266,11 +272,10 @@ namespace malloy::http::sessions
          */
         template<typename Rep, typename Period>
         [[nodiscard]]
-        constexpr
         bool
         access_time_older_than(const std::chrono::duration<Rep, Period>& max_lifetime) const
         {
-            return (Clock::now() - m_access_time) > max_lifetime;
+            return (Clock::now() - m_access_time.load()) > max_lifetime;
         }
 
     protected:
@@ -284,7 +289,7 @@ namespace malloy::http::sessions
         }
 
     private:
-        time_point_t m_access_time;
+        std::atomic<time_point_t> m_access_time;    // Atomic as this is read while expiring sessions
     };
 
 }
