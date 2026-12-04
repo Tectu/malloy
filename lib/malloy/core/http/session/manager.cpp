@@ -3,8 +3,14 @@
 #include "storage.hpp"
 #include "../utils.hpp"
 
-#include <stdexcept>
+#if MALLOY_FEATURE_TLS
+    #include <openssl/rand.h>
+#endif
+
+#include <array>
 #include <random>
+#include <stdexcept>
+#include <string_view>
 
 using namespace malloy::http;
 using namespace malloy::http::sessions;
@@ -143,27 +149,26 @@ manager::get_id(const request_header<>& hdr) const
 id_type
 manager::generate_id()
 {
-    /**
-     * ToDo: This implementation is not good enough for production use!
-     *       Also make this become an interface to allow the user to feed various entropy.
-     *       Maybe that should be a higher-level malloy feature. Eg. maybe through the controller?
-     */
+    // 256 bits of entropy
+    std::array<unsigned char, 32> bytes{ };
 
-    static constexpr std::size_t length = 32;
-
+#if MALLOY_FEATURE_TLS
+    if (::RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
+        throw std::runtime_error("could not generate random bytes for session ID.");
+#else
     std::random_device rd;
-    std::mt19937 mt(rd());
-    std::uniform_int_distribution<int> dist('a', 'z');
+    for (auto& byte : bytes)
+        byte = static_cast<unsigned char>(rd());
+#endif
 
+    // Hex encode
+    static constexpr std::string_view hex_chars = "0123456789abcdef";
     std::string result;
-    result.reserve(length);
-    std::generate_n(
-        std::back_inserter(result),
-        length,
-        [&dist, &mt]{
-            return dist(mt);
-        }
-    );
+    result.reserve(bytes.size() * 2);
+    for (const auto byte : bytes) {
+        result += hex_chars[byte >> 4];
+        result += hex_chars[byte & 0x0f];
+    }
 
     return result;
 }
