@@ -161,9 +161,9 @@ namespace malloy::server
         class policy_store
         {
         public:
-            policy_store(std::string reg, std::unique_ptr<abstract_req_validator> validator) :
+            policy_store(const std::string& reg, std::unique_ptr<abstract_req_validator> validator) :
                 m_validator{std::move(validator)},
-                m_raw_reg{std::move(reg)}
+                m_reg{reg}
             {
             }
 
@@ -183,21 +183,12 @@ namespace malloy::server
             bool
             matches(std::string_view url) const
             {
-                if (!m_compiled_reg)
-                    compile_match_expr();
                 std::string surl{url.begin(), url.end()}; // Must be null terminated
-                return std::regex_match(surl, *m_compiled_reg);
-            }
-
-            void
-            compile_match_expr() const
-            {
-                m_compiled_reg = std::regex{m_raw_reg};
+                return std::regex_match(surl, m_reg);
             }
 
             std::unique_ptr<abstract_req_validator> m_validator;
-            mutable std::optional<std::regex> m_compiled_reg;
-            std::string m_raw_reg;
+            std::regex m_reg;       // Compiled upfront, policies are evaluated concurrently
         };
 
     public:
@@ -412,8 +403,10 @@ namespace malloy::server
          *
          * A policy allow restricting access to any resource registered on this router.
          *
-         * @param resource The resource path.
+         * @param resource The resource path (regex).
          * @param policy The policy.
+         *
+         * @throws std::regex_error if `resource` is not a valid regex.
          */
         template<concepts::request_validator Policy>
         void

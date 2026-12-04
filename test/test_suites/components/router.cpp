@@ -93,8 +93,25 @@ TEST_SUITE("components - router")
                 CHECK_FALSE(r.add_redirect(status::permanent_redirect, "/foo", "bar"));
             }
         }
-        
+
     }
+
+    TEST_CASE("add [policy]")
+    {
+        router r;
+        auto policy = [](const auto&) -> std::optional<response<>> { return std::nullopt; };
+
+        SUBCASE("valid")
+        {
+            CHECK_NOTHROW(r.add_policy("/secret/.*", policy));
+        }
+
+        SUBCASE("invalid regex")
+        {
+            CHECK_THROWS_AS(r.add_policy("/secret/(", policy), std::regex_error);
+        }
+    }
+
     TEST_CASE("server_string propagation") {
         constexpr auto server_str = "hello";
         routing_context::config cfg;
