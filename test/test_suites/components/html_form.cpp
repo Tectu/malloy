@@ -1,6 +1,7 @@
 #include "../../test.hpp"
 
 #include <malloy/core/html/form.hpp>
+#include <malloy/core/html/form_renderer.hpp>
 
 using namespace malloy;
 
@@ -29,6 +30,22 @@ TEST_SUITE("components - html - form")
             CHECK_EQ(form::encoding_from_string(""),    std::nullopt);
             CHECK_EQ(form::encoding_from_string("abc"), std::nullopt);
         }
+    }
+
+    TEST_CASE("rendering escapes values")
+    {
+        using namespace malloy::html;
+
+        form f{ malloy::http::method::post, "/form", form::encoding::url };
+        f.add_field({ .name = "username", .type = "text" });
+
+        form_data fd;
+        fd.fields.push_back({ .name = "username", .content = "\"><script>alert(1)</script>" });
+        f.populate(fd);
+
+        const auto html = form_renderer_basic{}.render(f);
+        CHECK_EQ(html.find("<script>"), std::string::npos);
+        CHECK_NE(html.find("value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""), std::string::npos);
     }
 
 }
