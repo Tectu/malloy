@@ -36,6 +36,13 @@ namespace malloy::http
         bool http_only                  = true;
         same_site_t same_site           = same_site_t::strict;
 
+        /**
+         * Get the value for the `Set-Cookie` header field.
+         *
+         * @throws std::invalid_argument if any of the fields contain invalid characters (eg. `;` or line breaks).
+         *
+         * @return The value.
+         */
         [[nodiscard]]
         std::string
         to_string() const;

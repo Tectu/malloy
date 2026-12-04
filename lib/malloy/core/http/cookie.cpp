@@ -1,12 +1,25 @@
 #include "cookie.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <sstream>
+#include <stdexcept>
+#include <string_view>
 
 using namespace malloy::http;
 
 std::string
 cookie::to_string() const
 {
+    // Prevent injecting attributes or header fields
+    const auto valid = [](const std::string_view str) {
+        return std::ranges::none_of(str, [](const char c) {
+            return c == ';' || std::iscntrl(static_cast<unsigned char>(c));
+        });
+    };
+    if (!valid(name) || name.find('=') != std::string::npos || !valid(value) || !valid(expires) || !valid(domain) || !valid(path.string()))
+        throw std::invalid_argument("cookie contains invalid characters.");
+
     std::ostringstream ss;
 
     ss << name << "=" << value << ";";

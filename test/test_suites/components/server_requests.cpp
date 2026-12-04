@@ -190,6 +190,38 @@ TEST_SUITE("server - requests")
         CHECK(post(101).starts_with("HTTP/1.1 413"));
     }
 
+    TEST_CASE("header injection")
+    {
+        constexpr std::uint16_t port = 55137;
+
+        // Returns the URL decoded query string
+        const auto query = [](const auto& req) {
+            const std::string_view target = req.target();
+            std::string str{ target.substr(target.find('?') + 1) };
+            malloy::url_decode(str);
+            return str;
+        };
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/cookie.*", [query](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.add_cookie({ .name = "foo", .value = query(req) });
+            return resp;
+        });
+        ctx.router().add(malloy::http::method::get, "/redirect.*", [query](const auto& req) {
+            return malloy::http::generator::redirect(malloy::http::status::found, query(req));
+        });
+        auto session = start(std::move(ctx));
+
+        for (const std::string_view target : { "/cookie?foo%0d%0aInjected:%20yes", "/redirect?/foo%0d%0aInjected:%20yes" }) {
+            CAPTURE(target);
+
+            const auto resp = raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\n\r\n");
+            CHECK(resp.starts_with("HTTP/1.1 500"));
+            CHECK_EQ(resp.find("Injected"), std::string::npos);
+        }
+    }
+
 #if MALLOY_FEATURE_TLS
     TEST_CASE("plain connections on TLS listener")
     {

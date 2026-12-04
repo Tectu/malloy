@@ -214,6 +214,24 @@ namespace malloy::server::http
         void
         do_write(boost::beast::http::message<isRequest, Body, Fields>&& msg)
         {
+            // Make sure that no header field contains line breaks. Otherwise, user controlled data ending up in a header
+            // field (eg. a cookie or a redirect location) could be used to inject additional header fields.
+            const bool invalid_field = std::ranges::any_of(msg, [](const auto& field) {
+                constexpr std::string_view invalid_chars{ "\r\n\0", 3 };
+                return
+                    field.name_string().find_first_of(invalid_chars) != std::string_view::npos ||
+                    field.value().find_first_of(invalid_chars) != std::string_view::npos;
+            });
+            if (invalid_field) {
+                m_logger->error("refusing to send message containing invalid header field.");
+
+                auto resp = malloy::http::generator::server_error("internal server error");
+                resp.keep_alive(false);
+                resp.prepare_payload();
+                do_write(std::move(resp));
+                return;
+            }
+
             // If nobody read the request body, it's still sitting in the stream. We cannot continue reading
             // the next request from this connection as the body would be interpreted as a new request.
             if (m_body_pending)
