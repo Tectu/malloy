@@ -34,10 +34,10 @@ namespace malloy::client::http
         }
 
         // Called by base class
-        awaitable<void>
+        awaitable<malloy::error_code>
         hook_connected()
         {
-            co_return;
+            co_return malloy::error_code{ };
         }
 
     private:

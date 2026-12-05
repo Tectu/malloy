@@ -40,13 +40,14 @@ namespace malloy::client::http
         }
 
         // Called by base class
-        // ToDo: Return error code!
-        awaitable<void>
+        awaitable<malloy::error_code>
         hook_connected()
         {
             // Perform the TLS handshake
             parent_t::set_stream_timeout(std::chrono::seconds(30));  // ToDo: Do not hard-code!
-            co_await m_stream.async_handshake(boost::asio::ssl::stream_base::client);
+            malloy::error_code ec;
+            co_await m_stream.async_handshake(boost::asio::ssl::stream_base::client, boost::asio::redirect_error(boost::asio::use_awaitable, ec));
+            co_return ec;
         }
 
         /**

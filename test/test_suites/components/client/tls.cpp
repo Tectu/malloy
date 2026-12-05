@@ -91,6 +91,28 @@ TEST_SUITE("client - https")
         });
     }
 
+
+    TEST_CASE("handshake error is reported")
+    {
+        constexpr std::uint16_t port = 55142;
+
+        tls_server server{ port, TLS1_2_VERSION };
+
+        co_spawn([]() -> malloy::awaitable<void> {
+            mc::controller::config cfg;
+            cfg.logger = spdlog::default_logger();
+            mc::controller ctrl{ cfg };
+            REQUIRE(ctrl.init_tls());
+            // Note: Not adding the test CA, verification must fail
+
+            auto session = start(ctrl);
+
+            malloy::http::request<> req{ malloy::http::method::get, "127.0.0.1", port, "/" };
+            auto resp = co_await ctrl.https_request(req);
+            CHECK_FALSE(resp);
+        });
+    }
+
 }
 
 #endif

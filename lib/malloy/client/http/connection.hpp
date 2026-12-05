@@ -77,11 +77,15 @@ namespace malloy::client::http
                 co_return std::unexpected(ec2);
 
             // Call "connected" hook
-            co_await derived().hook_connected();
+            if (const auto ec = co_await derived().hook_connected(); ec)
+                co_return std::unexpected(ec);
 
             // Send the HTTP request to the remote host
             set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
-            co_await boost::beast::http::async_write(derived().stream(), req);
+            malloy::error_code ec_write;
+            co_await boost::beast::http::async_write(derived().stream(), req, boost::asio::redirect_error(boost::asio::use_awaitable, ec_write));
+            if (ec_write)
+                co_return std::unexpected(ec_write);
 
             // Pick a body and parse it from the stream
             // ToDo: Have a look at using boost::beast::http::response<boost::beast::http::dynamic_body> instead!
@@ -93,7 +97,7 @@ namespace malloy::client::http
             //
             auto bodies = filter.body_for(m_parser.get().base());
             auto resp = co_await std::visit(
-                [&filter, this](auto&& body) -> awaitable< malloy::mp::filter_resp_t<Filter> > {
+                [&filter, this](auto&& body) -> awaitable< request_result<Filter> > {
                     using body_t = std::decay_t<decltype(body)>;
 
                     auto parser = std::make_shared<boost::beast::http::response_parser<body_t>>(std::move(m_parser));
@@ -101,17 +105,22 @@ namespace malloy::client::http
 
                     boost::beast::flat_buffer buffer;
 
+                    malloy::error_code ec_read;
                     co_await boost::beast::http::async_read(
                         derived().stream(),
                         buffer,
                         *parser,
-                        boost::asio::use_awaitable
+                        boost::asio::redirect_error(boost::asio::use_awaitable, ec_read)
                     );
+                    if (ec_read)
+                        co_return std::unexpected(ec_read);
 
                     co_return malloy::http::response<body_t>{ parser->release() };
                 },
                 std::move(bodies)
             );
+            if (!resp)
+                co_return std::unexpected(resp.error());
 
             // Gracefully close the socket
             malloy::error_code ec;
