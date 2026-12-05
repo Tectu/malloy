@@ -132,6 +132,26 @@ namespace malloy::http::sessions
         start(const request<>& req, response<>& resp);
 
         /**
+         * Moves the session to a new session ID.
+         *
+         * @details This should be called whenever the privilege level of a session changes (eg. after a successful login) to prevent session
+         *          fixation. The session data is kept, the old session ID is no longer valid afterwards. If there is no valid session, a new
+         *          one is created (just like start()).
+         *
+         * @note The request still contains the old session ID. Use the returned session for the remainder of this request instead of calling
+         *       get() or start() again.
+         *
+         * @param req The request.
+         * @param resp The response.
+         * @return The session.
+         *
+         * @sa start()
+         */
+        [[nodiscard]]
+        std::shared_ptr<session>
+        regenerate(const request<>& req, response<>& resp);
+
+        /**
          * Destroys an existing session.
          *
          * @param req The request.

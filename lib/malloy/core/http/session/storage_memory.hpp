@@ -34,6 +34,12 @@ namespace malloy::http::sessions
             {
             }
 
+            void
+            change_id(id_type id)
+            {
+                set_id(std::move(id));
+            }
+
             bool
             storage_set(const key_type& key, value_type value) override
             {
@@ -131,6 +137,25 @@ namespace malloy::http::sessions
                 m_sessions.erase(sessions[i].second);
 
             return count;
+        }
+
+        [[nodiscard]]
+        std::shared_ptr<session>
+        regenerate(const id_type& id, id_type new_id) override
+        {
+            if (m_sessions.contains(new_id))
+                return { };
+
+            auto node = m_sessions.extract(id);
+            if (node.empty())
+                return { };
+
+            node.mapped()->change_id(new_id);
+            node.key() = std::move(new_id);
+            auto ses = node.mapped();
+            m_sessions.insert(std::move(node));
+
+            return ses;
         }
 
     private:

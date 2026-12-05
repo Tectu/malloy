@@ -101,4 +101,46 @@ TEST_SUITE("components - http - sessions - manager")
         // The most recent session must still be around
         CHECK(mgr.is_valid(ids.back()));
     }
+
+    TEST_CASE("regenerate session ID")
+    {
+        manager mgr{ std::make_shared<storage_memory>() };
+
+        std::string old_id;
+        {
+            malloy::http::request<> req;
+            malloy::http::response<> resp;
+            const auto ses = mgr.start(req, resp);
+            REQUIRE(ses);
+            REQUIRE(ses->set("user", "joel"));
+            old_id = ses->id();
+        }
+
+        malloy::http::request<> req;
+        req.set(malloy::http::field::cookie, std::string{ manager::cookie_name } + "=" + old_id);
+        malloy::http::response<> resp;
+
+        const auto ses = mgr.regenerate(req, resp);
+        REQUIRE(ses);
+        const auto new_id = ses->id();
+
+        CHECK_NE(new_id, old_id);
+        CHECK_FALSE(mgr.is_valid(old_id));
+        CHECK(mgr.is_valid(new_id));
+        CHECK_EQ(mgr.get(new_id)->get("user"), "joel");
+
+        // New cookie is sent back
+        const auto set_cookie = std::string{ resp[malloy::http::field::set_cookie] };
+        CHECK(set_cookie.starts_with(std::string{ manager::cookie_name } + "=" + new_id));
+
+        SUBCASE("without existing session")
+        {
+            malloy::http::request<> req2;
+            malloy::http::response<> resp2;
+            const auto ses2 = mgr.regenerate(req2, resp2);
+            REQUIRE(ses2);
+            CHECK(mgr.is_valid(ses2->id()));
+            CHECK_FALSE(resp2[malloy::http::field::set_cookie].empty());
+        }
+    }
 }

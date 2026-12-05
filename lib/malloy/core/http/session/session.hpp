@@ -149,8 +149,9 @@ namespace malloy::http::sessions
          */
         [[nodiscard]]
         id_type
-        id() const noexcept
+        id() const
         {
+            std::lock_guard lock{ m_mutex };
             return m_id;
         }
 
@@ -166,7 +167,7 @@ namespace malloy::http::sessions
         {
             return cookie {
                 .name = std::move(cookie_name),
-                .value = m_id,
+                .value = id(),
                 .max_age = { },
                 .expires = "",
                 .domain = "",
@@ -223,9 +224,23 @@ namespace malloy::http::sessions
         void
         update_access_time() = 0;
 
+        /**
+         * Changes the session ID.
+         *
+         * @note This is only meant to be used by the storage when regenerating the session ID.
+         *
+         * @param id The new session ID.
+         */
+        void
+        set_id(id_type id)
+        {
+            std::lock_guard lock{ m_mutex };
+            m_id = std::move(id);
+        }
+
     private:
         id_type m_id;
-        std::mutex m_mutex;     // Sessions are shared between connections (and therefore threads)
+        mutable std::mutex m_mutex;     // Sessions are shared between connections (and therefore threads)
     };
 
     /**

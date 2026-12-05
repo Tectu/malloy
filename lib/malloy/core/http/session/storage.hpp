@@ -78,6 +78,20 @@ namespace malloy::http::sessions
         virtual
         std::size_t
         destroy_oldest(std::size_t count) = 0;
+
+        /**
+         * Move an existing session to a new ID.
+         *
+         * The session (including its data) is no longer accessible using the old ID.
+         *
+         * @param id The current session ID.
+         * @param new_id The new session ID.
+         * @return The session (if any).
+         */
+        [[nodiscard]]
+        virtual
+        std::shared_ptr<session>
+        regenerate(const id_type& id, id_type new_id) = 0;
     };
 
 }

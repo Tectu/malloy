@@ -101,6 +101,30 @@ manager::start(const request<>& req, response<>& resp)
     return session;
 }
 
+std::shared_ptr<session>
+manager::regenerate(const request<>& req, response<>& resp)
+{
+    if (!m_storage)
+        return { };
+
+    {
+        std::lock_guard lock(m_lock);
+
+        // Don't revive an expired session
+        expire();
+
+        if (const auto& ses_id = get_id(req); ses_id.has_value()) {
+            if (auto session = m_storage->regenerate(ses_id.value(), generate_id()); session) {
+                resp.add_cookie(session->generate_cookie(cookie_name));
+                return session;
+            }
+        }
+    }
+
+    // No (valid) session yet
+    return start(req, resp);
+}
+
 void
 manager::destroy(const request<>& req, response<>& resp)
 {
