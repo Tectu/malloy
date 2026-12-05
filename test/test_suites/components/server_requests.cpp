@@ -279,4 +279,47 @@ TEST_SUITE("server - requests")
         CHECK_NE(resp.find("Content-Length: 16\r\n"), std::string::npos);
         CHECK(resp.ends_with("\r\n\r\n"));
     }
+
+    TEST_CASE("file serving")
+    {
+        constexpr std::uint16_t port = 55139;
+
+        const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-file-serving";
+        std::filesystem::remove_all(doc_root);
+        std::filesystem::create_directories(doc_root);
+        std::ofstream{ doc_root / "file.txt" } << "file content";
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_file_serving("/", doc_root);
+        auto session = start(std::move(ctx));
+
+        const auto request = [](const std::string_view method, const std::string_view target) {
+            return raw_request(port, std::string{ method } + " " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("GET")
+        {
+            const auto resp = request("GET", "/file.txt");
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("file content"));
+        }
+
+        SUBCASE("HEAD")
+        {
+            const auto resp = request("HEAD", "/file.txt");
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("\r\n\r\n"));
+        }
+
+        SUBCASE("other methods")
+        {
+            for (const auto method : { "POST", "PUT", "DELETE", "PATCH" }) {
+                const auto resp = request(method, "/file.txt");
+                CHECK_FALSE(resp.starts_with("HTTP/1.1 200"));
+                CHECK_EQ(resp.find("file content"), std::string::npos);
+            }
+        }
+
+        std::filesystem::remove_all(doc_root);
+    }
 }

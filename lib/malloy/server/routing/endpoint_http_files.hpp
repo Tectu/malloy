@@ -33,6 +33,10 @@ namespace malloy::server
         bool
         matches(const req_header_t& head) const override
         {
+            // Only serve files for GET & HEAD requests
+            if (head.method() != malloy::http::method::get && head.method() != malloy::http::method::head)
+                return false;
+
             return malloy::http::resource_string(head).starts_with(resource_base);
         }
 
