@@ -15,6 +15,7 @@
 
 #include <openssl/ssl.h>
 
+#include <optional>
 #include <thread>
 
 namespace mc = malloy::client;
@@ -47,6 +48,7 @@ namespace
 
                     boost::system::error_code ec;
                     stream.shutdown(ec);
+                    m_shutdown_ec = ec;
                 }
                 catch (const std::exception&) {
                     // The test checks the client side
@@ -54,7 +56,18 @@ namespace
             } };
         }
 
+        /**
+         * Wait for the connection to be done and return the result of the TLS shutdown.
+         */
+        std::optional<boost::system::error_code>
+        wait_shutdown()
+        {
+            m_thread.join();
+            return m_shutdown_ec;
+        }
+
     private:
+        std::optional<boost::system::error_code> m_shutdown_ec;
         boost::asio::io_context m_ioc;
         boost::asio::ssl::context m_ctx{ boost::asio::ssl::context::tls_server };
         boost::asio::ip::tcp::acceptor m_acceptor;
@@ -89,6 +102,11 @@ TEST_SUITE("client - https")
             REQUIRE(resp);
             CHECK_EQ(resp->result(), malloy::http::status::ok);
         });
+
+        // Client must have shut down the TLS connection properly (close_notify)
+        const auto shutdown_ec = server.wait_shutdown();
+        REQUIRE(shutdown_ec);
+        CHECK_MESSAGE(!*shutdown_ec, shutdown_ec->message());
     }
 
 

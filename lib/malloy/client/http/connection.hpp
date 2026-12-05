@@ -122,6 +122,9 @@ namespace malloy::client::http
             if (!resp)
                 co_return std::unexpected(resp.error());
 
+            // Call "shutdown" hook (eg. TLS shutdown)
+            co_await derived().hook_shutdown();
+
             // Gracefully close the socket
             malloy::error_code ec;
             set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code

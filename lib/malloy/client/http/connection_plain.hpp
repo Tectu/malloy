@@ -40,6 +40,13 @@ namespace malloy::client::http
             co_return malloy::error_code{ };
         }
 
+        // Called by base class
+        awaitable<void>
+        hook_shutdown()
+        {
+            co_return;
+        }
+
     private:
         malloy::tcp::stream<> m_stream;
     };

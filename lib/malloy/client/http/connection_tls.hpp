@@ -50,6 +50,17 @@ namespace malloy::client::http
             co_return ec;
         }
 
+        // Called by base class
+        awaitable<void>
+        hook_shutdown()
+        {
+            // Let the server know that we're done (close_notify). Errors are expected here (eg. the server just closes the
+            // connection) and we got the response anyway.
+            parent_t::set_stream_timeout(std::chrono::seconds(30));  // ToDo: Do not hard-code!
+            malloy::error_code ec;
+            co_await m_stream.async_shutdown(boost::asio::redirect_error(boost::asio::use_awaitable, ec));
+        }
+
         /**
          * Set the hostname.
          *
