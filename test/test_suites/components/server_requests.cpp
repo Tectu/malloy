@@ -5,6 +5,8 @@
 #include <malloy/server/routing/router.hpp>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -356,5 +358,29 @@ TEST_SUITE("server - requests")
         CHECK(get("/api/x").ends_with("\r\n\r\napi"));
         CHECK(get("/api/v2/x").ends_with("\r\n\r\napi-v2"));
         CHECK(get("/apix").ends_with("\r\n\r\nmain"));
+    }
+
+    TEST_CASE("connection is closed if requested by client")
+    {
+        constexpr std::uint16_t port = 55144;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        auto session = start(std::move(ctx));
+
+        // Don't close our side of the connection, the server has to do it.
+        boost::asio::io_context ioc;
+        boost::asio::ip::tcp::socket socket{ ioc };
+        socket.connect({ boost::asio::ip::make_address(addr), port });
+        boost::asio::write(socket, boost::asio::buffer(std::string_view{ "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" }));
+
+        std::string resp;
+        boost::system::error_code ec;
+        boost::asio::read(socket, boost::asio::dynamic_buffer(resp), ec);  // Returns once the server closes the connection
+        CHECK_EQ(ec, boost::asio::error::eof);
+        CHECK(resp.starts_with("HTTP/1.1 200"));
+        CHECK_NE(resp.find("Connection: close\r\n"), std::string::npos);
     }
 }

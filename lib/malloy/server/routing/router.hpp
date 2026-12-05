@@ -67,6 +67,24 @@ namespace malloy::server
         static_assert(concepts::request_filter<default_route_filter>, "Default handler must satisfy route filter");
 
         /**
+         * Whether the client wants to keep the connection alive.
+         *
+         * @note boost::beast::http::header doesn't provide this, only the message does.
+         */
+        [[nodiscard]]
+        inline
+        bool
+        keep_alive(const boost::beast::http::request_header<>& req)
+        {
+            boost::beast::http::token_list tokens{ req[malloy::http::field::connection] };
+
+            if (req.version() >= 11)
+                return !tokens.exists("close");
+
+            return tokens.exists("keep-alive");
+        }
+
+        /**
          * Send a response.
          *
          * @tparam Connection
@@ -79,8 +97,9 @@ namespace malloy::server
         send_response(const boost::beast::http::request_header<>& req, malloy::http::response<Body>&& resp, http::connection_t connection, std::string_view server_str)
         {
             // Add more information to the response
-            //resp.keep_alive(req.keep_alive); // TODO: Is this needed?, if so its a spanner in the works
             resp.version(req.version());
+            if (!keep_alive(req))
+                resp.keep_alive(false);     // Only ever downgrade, the handler might want to close the connection
             if (!malloy::http::has_field(resp, malloy::http::field::server))
                 resp.set(malloy::http::field::server, server_str);
             resp.prepare_payload();
