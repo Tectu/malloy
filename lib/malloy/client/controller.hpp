@@ -20,7 +20,9 @@
     #include <boost/beast/ssl.hpp>
 #endif
 
+#include <boost/asio/co_spawn.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/use_future.hpp>
 #include <spdlog/logger.h>
 
@@ -377,6 +379,27 @@ namespace malloy::client
             return { };
         }
 
+        /**
+         * Run a connection on its own (strand) executor.
+         *
+         * @note We must not run the connection on the caller's executor: The caller would then be resumed from within the completion
+         *       handler of the last stream operation. That handler still references the strand of our I/O context. If the caller
+         *       destroys the session (and therefore the I/O context) after the request, destroying that handler is a use-after-free.
+         */
+        template<typename Conn, typename Req, typename Filter>
+        static
+        awaitable< http::request_result<Filter> >
+        run_connection(std::shared_ptr<Conn> conn, Req req, Filter filter)
+        {
+            auto executor = conn->stream().get_executor();
+
+            co_return co_await boost::asio::co_spawn(
+                executor,
+                conn->run(std::move(req), std::move(filter)),
+                boost::asio::use_awaitable
+            );
+        }
+
         template<
             bool UseTLS,
             malloy::http::concepts::body Body,
@@ -412,7 +435,7 @@ namespace malloy::client
                     co_return std::unexpected(ec);
 
                 // Run
-                co_return co_await conn->run(std::move(req), std::forward<Filter>(filter));
+                co_return co_await run_connection(conn, std::move(req), std::forward<Filter>(filter));
             }
             else {
 #endif
@@ -424,7 +447,7 @@ namespace malloy::client
                 );
 
                 // Run
-                co_return co_await conn->run(std::move(req), std::forward<Filter>(filter));
+                co_return co_await run_connection(conn, std::move(req), std::forward<Filter>(filter));
 #if MALLOY_FEATURE_TLS
             }
 #endif
