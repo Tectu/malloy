@@ -3,6 +3,8 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/strand.hpp>
 
+#include <functional>
+#include <memory>
 #include <queue>
 
 namespace malloy::detail
@@ -68,22 +70,25 @@ namespace malloy::detail
         }
 
     private:
+        /**
+         * Execute the next action (if any).
+         *
+         * @param prev The previously executed action. Its captures (usually a shared_ptr to the owner of this queue) must stay
+         *             alive until we're done touching this queue.
+         */
         void
-        exe_next()
+        exe_next(std::shared_ptr<act_t> prev = { })
         {
             // Running now...
             m_currently_running_act = true;
 
             // Execute
-            boost::asio::dispatch(m_ioc, [this] {
+            boost::asio::dispatch(m_ioc, [this, prev = std::move(prev)] {
                 if (!m_acts.empty()) {
-                    auto act = std::move(m_acts.front());
+                    auto act = std::make_shared<act_t>(std::move(m_acts.front()));
                     m_acts.pop();
-                    std::invoke(std::move(act), [this] {
-                        if (!m_acts.empty())
-                            exe_next();
-                        else
-                            m_currently_running_act = false;
+                    std::invoke(*act, [this, act] {
+                        exe_next(act);
                     });
                 }
 
