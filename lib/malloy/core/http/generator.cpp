@@ -71,6 +71,13 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
     // would replace the storage base path entirely.
     const std::filesystem::path& path = storage_base_path / std::filesystem::path{ rel_path }.relative_path();
 
+    // Don't serve hidden files & directories (eg. ".git" or ".env"). The only exception is ".well-known" (RFC 8615).
+    for (const auto& segment : std::filesystem::path{ rel_path }) {
+        const auto& str = segment.native();
+        if (str.starts_with('.') && str != ".well-known")
+            return not_found(rel_path);
+    }
+
     // Check whether this is a valid file path
     if (!std::filesystem::is_regular_file(path))
         return not_found(rel_path);

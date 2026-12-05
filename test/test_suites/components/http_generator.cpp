@@ -76,6 +76,30 @@ TEST_SUITE("components - http - generator")
             }
         }
 
+        SUBCASE("does not serve hidden files")
+        {
+            std::filesystem::create_directories(base / ".git");
+            std::ofstream{ base / ".git" / "config" } << "hidden";
+            std::ofstream{ base / ".env" } << "hidden";
+
+            for (const auto& p : { "/.env", "/.git/config", "/./.env" }) {
+                auto r = generator::file(base, p);
+
+                REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
+                CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::not_found);
+            }
+        }
+
+        SUBCASE("serves .well-known")
+        {
+            std::filesystem::create_directories(base / ".well-known");
+            std::ofstream{ base / ".well-known" / "security.txt" } << "contact";
+
+            auto r = generator::file(base, "/.well-known/security.txt");
+            REQUIRE(std::holds_alternative<response<boost::beast::http::file_body>>(r));
+            CHECK_EQ(std::get<response<boost::beast::http::file_body>>(r).status(), status::ok);
+        }
+
         std::filesystem::remove_all(tmp);
     }
 
