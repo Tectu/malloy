@@ -19,6 +19,7 @@ TEST_SUITE("components - http - generator")
             CHECK_EQ(r.status(), status::bad_request);
             CHECK_EQ(static_cast<int>(r.status()), 400);
             CHECK_EQ(r.body(), "foobar");
+            CHECK_EQ(r[field::content_type], "text/plain; charset=utf-8");   // Contains user input, must not be rendered as HTML
         }
 
         SUBCASE("404 - not found")
@@ -28,6 +29,7 @@ TEST_SUITE("components - http - generator")
             CHECK_EQ(r.status(), status::not_found);
             CHECK_EQ(static_cast<int>(r.status()), 404);
             CHECK_EQ(r.body(), "The resource 'foobar' was not found.");
+            CHECK_EQ(r[field::content_type], "text/plain; charset=utf-8");   // Contains user input, must not be rendered as HTML
         }
 
         SUBCASE("500 - server error")
@@ -37,6 +39,7 @@ TEST_SUITE("components - http - generator")
             CHECK_EQ(r.status(), status::internal_server_error);
             CHECK_EQ(static_cast<int>(r.status()), 500);
             CHECK_EQ(r.body(), "An error occurred: 'foobar'");
+            CHECK_EQ(r[field::content_type], "text/plain; charset=utf-8");   // Contains user input, must not be rendered as HTML
         }
     }
 

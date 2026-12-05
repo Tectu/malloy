@@ -30,7 +30,7 @@ response<>
 generator::bad_request(std::string_view reason)
 {
     response res(status::bad_request);
-    res.set(field::content_type, "text/html");
+    res.set(field::content_type, "text/plain; charset=utf-8");
     res.body() = reason;
 
     return res;
@@ -40,7 +40,7 @@ response<>
 generator::not_found(std::string_view resource)
 {
     response res(status::not_found);
-    res.set(field::content_type, "text/html");
+    res.set(field::content_type, "text/plain; charset=utf-8");
     res.body() = "The resource '" + std::string(resource) + "' was not found.";
 
     return res;
@@ -50,7 +50,7 @@ response<>
 generator::server_error(std::string_view what)
 {
     response res(status::internal_server_error);
-    res.set(field::content_type, "text/html");
+    res.set(field::content_type, "text/plain; charset=utf-8");
     res.body() = "An error occurred: '" + std::string(what) + "'";
 
     return res;
