@@ -468,17 +468,12 @@ namespace malloy::server
             }
 
             // Check sub-routers
-            for (const auto& [resource_base, router] : m_sub_routers) {
-                // Check match
-                const auto res_str = malloy::http::resource_string(req->header());
-                if (!res_str.starts_with(resource_base))
-                    continue;
-
+            if (const auto [resource_base, sub_router] = find_sub_router(malloy::http::resource_string(req->header())); sub_router) {
                 // Chop request resource path
                 malloy::http::chop_resource(req->header(), resource_base);
 
                 // Let the sub-router handle things from here...
-                router->template handle_request<isWebsocket, Derived>(doc_root, std::move(req), connection);
+                sub_router->template handle_request<isWebsocket, Derived>(doc_root, std::move(req), connection);
 
                 // We're done handling this request
                 return;
@@ -516,15 +511,45 @@ namespace malloy::server
             }
 
             // Sub-routers
-            for (const auto& [resource_base, router] : m_sub_routers) {
-                if (!malloy::http::resource_string(header).starts_with(resource_base))
-                    continue;
-
+            if (const auto [resource_base, sub_router] = find_sub_router(malloy::http::resource_string(header)); sub_router) {
                 malloy::http::chop_resource(header, resource_base);
-                return router->is_handled_by_policies_recursive(std::move(header), connection);
+                return sub_router->is_handled_by_policies_recursive(std::move(header), connection);
             }
 
             return false;
+        }
+
+        /**
+         * Find the sub-router responsible for a resource.
+         *
+         * @details A resource base only matches entire path segments (eg. "/foo" matches "/foo" and "/foo/bar" but not "/foobar").
+         *          If multiple sub-routers match, the one with the longest resource base wins.
+         *
+         * @param resource The resource.
+         * @return The resource base and the sub-router (nullptr if none matches).
+         */
+        [[nodiscard]]
+        std::pair<std::string_view, router*>
+        find_sub_router(const std::string_view resource) const
+        {
+            std::pair<std::string_view, router*> ret{ { }, nullptr };
+
+            for (const auto& [resource_base, sub_router] : m_sub_routers) {
+                if (!resource.starts_with(resource_base))
+                    continue;
+
+                const bool segment_boundary =
+                    resource.size() == resource_base.size() ||
+                    resource_base.ends_with('/') ||
+                    resource[resource_base.size()] == '/';
+                if (!segment_boundary)
+                    continue;
+
+                if (!ret.second || resource_base.size() > ret.first.size())
+                    ret = { resource_base, sub_router.get() };
+            }
+
+            return ret;
         }
 
         [[nodiscard]]

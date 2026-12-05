@@ -322,4 +322,39 @@ TEST_SUITE("server - requests")
 
         std::filesystem::remove_all(doc_root);
     }
+
+    TEST_CASE("sub-router matching")
+    {
+        constexpr std::uint16_t port = 55140;
+
+        const auto respond_with = [](std::string body) {
+            return [body = std::move(body)](auto&&) {
+                malloy::http::response<> resp{ malloy::http::status::ok };
+                resp.body() = body;
+                return resp;
+            };
+        };
+
+        auto ctx = make_ctx(port);
+        {
+            auto api = std::make_unique<ms::router>();
+            api->add(malloy::http::method::get, "/x", respond_with("api"));
+
+            auto api_v2 = std::make_unique<ms::router>();
+            api_v2->add(malloy::http::method::get, "/x", respond_with("api-v2"));
+
+            ctx.router().add_subrouter("/api", std::move(api));
+            ctx.router().add_subrouter("/api/v2", std::move(api_v2));
+            ctx.router().add(malloy::http::method::get, "/apix", respond_with("main"));
+        }
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        CHECK(get("/api/x").ends_with("\r\n\r\napi"));
+        CHECK(get("/api/v2/x").ends_with("\r\n\r\napi-v2"));
+        CHECK(get("/apix").ends_with("\r\n\r\nmain"));
+    }
 }
