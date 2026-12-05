@@ -85,6 +85,18 @@ namespace malloy::server
                 resp.set(malloy::http::field::server, server_str);
             resp.prepare_payload();
 
+            // A response to a HEAD request must not contain a body (but the same header fields as for a GET request).
+            // Beast doesn't know about the request so we have to drop the body ourselves.
+            if (req.method() == malloy::http::method::head) {
+                std::visit(
+                    [hdr = std::move(resp.base())](auto& c) mutable {
+                        c->do_write(boost::beast::http::response<boost::beast::http::empty_body>{ std::move(hdr) });
+                    },
+                    connection
+                );
+                return;
+            }
+
             std::visit(
                 [resp = std::move(resp)](auto& c) mutable {
                     c->do_write(std::move(resp));

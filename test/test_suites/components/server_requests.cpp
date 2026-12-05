@@ -261,4 +261,22 @@ TEST_SUITE("server - requests")
         }
     }
 #endif
+
+    TEST_CASE("no body in response to HEAD request")
+    {
+        constexpr std::uint16_t port = 55138;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::head, "/", [](auto&&) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = "this is the body";
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        const auto resp = raw_request(port, "HEAD / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        REQUIRE(resp.starts_with("HTTP/1.1 200"));
+        CHECK_NE(resp.find("Content-Length: 16\r\n"), std::string::npos);
+        CHECK(resp.ends_with("\r\n\r\n"));
+    }
 }
