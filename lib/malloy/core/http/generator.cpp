@@ -3,6 +3,9 @@
 #include "request.hpp"
 #include <boost/beast/core/file_base.hpp>
 
+#include <algorithm>
+#include <system_error>
+
 using namespace malloy::http;
 
 response<>
@@ -81,6 +84,19 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
     // Check whether this is a valid file path
     if (!std::filesystem::is_regular_file(path))
         return not_found(rel_path);
+
+    // Make sure that the file is actually located inside the storage base path (it might be a symlink pointing elsewhere)
+    {
+        std::error_code ec_base, ec_path;
+        const auto base_canonical = std::filesystem::canonical(storage_base_path, ec_base);
+        const auto path_canonical = std::filesystem::canonical(path, ec_path);
+        if (ec_base || ec_path)
+            return not_found(rel_path);
+
+        const auto [base_it, path_it] = std::ranges::mismatch(base_canonical, path_canonical);
+        if (base_it != std::end(base_canonical))
+            return not_found(rel_path);
+    }
 
     // Get mime type
     const std::string_view& mime_type = malloy::mime_type(path);

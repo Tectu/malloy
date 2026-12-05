@@ -100,6 +100,33 @@ TEST_SUITE("components - http - generator")
             CHECK_EQ(std::get<response<boost::beast::http::file_body>>(r).status(), status::ok);
         }
 
+        SUBCASE("symlinks")
+        {
+            std::filesystem::create_directories(tmp / "dir");
+            std::ofstream{ tmp / "dir" / "secret.txt" } << "outside";
+
+            // Creating symlinks requires special privileges on Windows
+            std::error_code ec;
+            std::filesystem::create_symlink(tmp / "secret.txt", base / "link_outside.txt", ec);
+            if (ec) {
+                MESSAGE("cannot create symlinks, skipping: " << ec.message());
+                return;
+            }
+            std::filesystem::create_directory_symlink(tmp / "dir", base / "dir_outside");
+            std::filesystem::create_symlink(base / "index.html", base / "link_inside.html");
+
+            for (const auto& p : { "/link_outside.txt", "/dir_outside/secret.txt" }) {
+                auto r = generator::file(base, p);
+
+                REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
+                CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::not_found);
+            }
+
+            auto r = generator::file(base, "/link_inside.html");
+            REQUIRE(std::holds_alternative<response<boost::beast::http::file_body>>(r));
+            CHECK_EQ(std::get<response<boost::beast::http::file_body>>(r).status(), status::ok);
+        }
+
         std::filesystem::remove_all(tmp);
     }
 
