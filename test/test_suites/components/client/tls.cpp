@@ -1,0 +1,96 @@
+#include "../../../test.hpp"
+
+#if MALLOY_FEATURE_TLS
+
+#include "../../../coroutine_executor.hpp"
+#include "../../../tls_data.hpp"
+
+#include <malloy/client/controller.hpp>
+
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/asio/streambuf.hpp>
+#include <boost/asio/read_until.hpp>
+#include <boost/asio/write.hpp>
+
+#include <openssl/ssl.h>
+
+#include <thread>
+
+namespace mc = malloy::client;
+
+namespace
+{
+    /**
+     * Minimal HTTPS server that only accepts one connection using a specific TLS version.
+     */
+    class tls_server
+    {
+    public:
+        tls_server(const std::uint16_t port, const int tls_version) :
+            m_acceptor{ m_ioc, { boost::asio::ip::make_address("127.0.0.1"), port } }
+        {
+            m_ctx.use_certificate_chain(boost::asio::buffer(malloy::tests::embedded::tls_cert.data(), malloy::tests::embedded::tls_cert.size()));
+            m_ctx.use_private_key(boost::asio::buffer(malloy::tests::embedded::tls_key.data(), malloy::tests::embedded::tls_key.size()), boost::asio::ssl::context::pem);
+            ::SSL_CTX_set_min_proto_version(m_ctx.native_handle(), tls_version);
+            ::SSL_CTX_set_max_proto_version(m_ctx.native_handle(), tls_version);
+
+            m_thread = std::jthread{ [this] {
+                try {
+                    boost::asio::ssl::stream<boost::asio::ip::tcp::socket> stream{ m_ioc, m_ctx };
+                    m_acceptor.accept(stream.lowest_layer());
+                    stream.handshake(boost::asio::ssl::stream_base::server);
+
+                    boost::asio::streambuf buf;
+                    boost::asio::read_until(stream, buf, "\r\n\r\n");
+                    boost::asio::write(stream, boost::asio::buffer(std::string_view{ "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok" }));
+
+                    boost::system::error_code ec;
+                    stream.shutdown(ec);
+                }
+                catch (const std::exception&) {
+                    // The test checks the client side
+                }
+            } };
+        }
+
+    private:
+        boost::asio::io_context m_ioc;
+        boost::asio::ssl::context m_ctx{ boost::asio::ssl::context::tls_server };
+        boost::asio::ip::tcp::acceptor m_acceptor;
+        std::jthread m_thread;
+    };
+}
+
+TEST_SUITE("client - https")
+{
+
+    TEST_CASE("TLS versions")
+    {
+        constexpr std::uint16_t port = 55141;
+
+        int version = 0;
+        SUBCASE("TLS 1.2") { version = TLS1_2_VERSION; }
+        SUBCASE("TLS 1.3") { version = TLS1_3_VERSION; }
+
+        tls_server server{ port, version };
+
+        co_spawn([]() -> malloy::awaitable<void> {
+            mc::controller::config cfg;
+            cfg.logger = spdlog::default_logger();
+            mc::controller ctrl{ cfg };
+            REQUIRE(ctrl.init_tls());
+            ctrl.add_ca(std::string{ malloy::tests::embedded::tls_cert });
+
+            auto session = start(ctrl);
+
+            malloy::http::request<> req{ malloy::http::method::get, "127.0.0.1", port, "/" };
+            auto resp = co_await ctrl.https_request(req);
+            REQUIRE(resp);
+            CHECK_EQ(resp->result(), malloy::http::status::ok);
+        });
+    }
+
+}
+
+#endif

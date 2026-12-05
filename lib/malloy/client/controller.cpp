@@ -18,7 +18,10 @@ controller::controller(config cfg) :
     bool
     controller::init_tls()
     {
-        m_tls_ctx = std::make_shared<boost::asio::ssl::context>(boost::asio::ssl::context::tlsv12_client);
+        // Allow TLS 1.2 and newer
+        m_tls_ctx = std::make_shared<boost::asio::ssl::context>(boost::asio::ssl::context::tls_client);
+        if (::SSL_CTX_set_min_proto_version(m_tls_ctx->native_handle(), TLS1_2_VERSION) != 1)
+            return false;
         m_tls_ctx->set_verify_mode(boost::asio::ssl::verify_peer | boost::asio::ssl::context::verify_fail_if_no_peer_cert);
         m_tls_ctx->set_default_verify_paths();
         boost::certify::enable_native_https_server_verification(*m_tls_ctx);
