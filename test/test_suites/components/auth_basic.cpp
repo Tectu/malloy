@@ -58,4 +58,18 @@ TEST_SUITE("components - auth - basic")
         CHECK(is_authed(policy, "Basic user:pa:ss"));
         CHECK_FALSE(is_authed(policy, "Basic user:pa"));
     }
+
+    TEST_CASE("constant time comparison")
+    {
+        using detail::constant_time_equals;
+
+        CHECK(constant_time_equals("", ""));
+        CHECK(constant_time_equals("secret", "secret"));
+        CHECK_FALSE(constant_time_equals("secreT", "secret"));
+        CHECK_FALSE(constant_time_equals("secret", "secret2"));
+        CHECK_FALSE(constant_time_equals("secret2", "secret"));
+        CHECK_FALSE(constant_time_equals("secretsecret", "secret"));
+        CHECK_FALSE(constant_time_equals("", "secret"));
+        CHECK_FALSE(constant_time_equals("secret", ""));
+    }
 }

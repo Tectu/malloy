@@ -19,6 +19,23 @@ namespace malloy::server::http::auth
             std::string password;
         };
 
+        /**
+         * Compares two strings in constant time (with respect to the content of the strings).
+         *
+         * @note This still leaks the length of the expected string.
+         */
+        [[nodiscard]]
+        inline
+        bool
+        constant_time_equals(const std::string_view a, const std::string_view expected)
+        {
+            unsigned char diff = (a.size() == expected.size()) ? 0 : 1;
+            for (std::size_t i = 0; i < a.size(); ++i)
+                diff |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(expected.empty() ? 0 : expected[i % expected.size()]);
+
+            return diff == 0;
+        }
+
         template<typename D>
         struct base64_decoder_helper
         {
@@ -102,13 +119,16 @@ namespace malloy::server::http::auth
                 return not_authed_resp();
 
             const auto auth_details = std::move(*maybe_parsed);
-            const auto r1 = auth_details.method != "Basic";
-            const auto r2 = auth_details.username != m_username;
-            const auto r3 = auth_details.password != m_password;
-            if ((auth_details.method != std::string_view{"Basic"}) || (auth_details.username != m_username) || (auth_details.password != m_password))
+
+            // Don't use short-circuit evaluation or regular string comparison: The response time must not depend on how much of the
+            // credentials is correct.
+            const bool method_ok = auth_details.method == "Basic";
+            const bool username_ok = detail::constant_time_equals(auth_details.username, m_username);
+            const bool password_ok = detail::constant_time_equals(auth_details.password, m_password);
+            if (!(method_ok & username_ok & password_ok))
                 return not_authed_resp();
-            else
-                return std::nullopt;
+
+            return std::nullopt;
         }
 
     private:
