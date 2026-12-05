@@ -50,11 +50,13 @@ namespace malloy::server::http::auth
                 auto outbuff = boost::asio::dynamic_buffer(out);
                 Decoder::decode(encoded_usepass, outbuff);
                 out.erase(std::find(out.begin(), out.end(), '\0'), out.end());
-                const auto parsed_usepass = malloy::split(out, ":");
-                if (parsed_usepass.size() != 2)
+
+                // The username can't contain a colon but the password can (RFC 7617)
+                const auto colon_pos = out.find(':');
+                if (colon_pos == std::string::npos)
                     return std::nullopt;
 
-                return auth_field{std::string{txt.begin(), txt.begin() + method_pos}, std::string{parsed_usepass.at(0)}, std::string{parsed_usepass.at(1)}};
+                return auth_field{std::string{txt.begin(), txt.begin() + method_pos}, out.substr(0, colon_pos), out.substr(colon_pos + 1)};
             }
             catch (const std::exception&) {    // Decoder might throw anything on malformed input
                 return std::nullopt;

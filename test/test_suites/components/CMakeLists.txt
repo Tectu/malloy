@@ -4,6 +4,7 @@ add_subdirectory(core)
 target_sources(
     ${TARGET}
     PRIVATE
+        auth_basic.cpp
         http_generator.cpp
         http_sessions_manager.cpp
         http_sessions_storage_memory.cpp
