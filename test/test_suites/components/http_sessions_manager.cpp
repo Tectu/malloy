@@ -9,6 +9,7 @@
 #include <vector>
 
 using namespace malloy::http::sessions;
+using namespace std::chrono_literals;
 
 TEST_SUITE("components - http - sessions - manager")
 {
@@ -62,5 +63,42 @@ TEST_SUITE("components - http - sessions - manager")
 
         CHECK(ses->set("foo", "bar"));
         CHECK_EQ(ses->get("foo"), "bar");
+    }
+
+    TEST_CASE("automatic expiry")
+    {
+        manager mgr{ std::make_shared<storage_memory>(), 1s };
+
+        malloy::http::request<> req;
+        malloy::http::response<> resp;
+        const auto ses = mgr.start(req, resp);
+        REQUIRE(ses);
+        const auto id = ses->id();
+
+        CHECK(mgr.is_valid(id));
+
+        std::this_thread::sleep_for(1100ms);
+        CHECK_FALSE(mgr.is_valid(id));
+    }
+
+    TEST_CASE("maximum number of sessions")
+    {
+        auto storage = std::make_shared<storage_memory>();
+        manager mgr{ storage, 0s, 20 };
+
+        std::vector<std::string> ids;
+        for (std::size_t i = 0; i < 100; ++i) {
+            malloy::http::request<> req;
+            malloy::http::response<> resp;
+
+            const auto ses = mgr.start(req, resp);
+            REQUIRE(ses);
+            ids.emplace_back(ses->id());
+
+            CHECK_LE(storage->size(), 20);
+        }
+
+        // The most recent session must still be around
+        CHECK(mgr.is_valid(ids.back()));
     }
 }

@@ -28,10 +28,17 @@ namespace malloy::http::sessions
          *
          * This will throw `std::invalid_argument` if no valid storage is provided.
          *
+         * @details If a maximum lifetime is set, sessions which have not been accessed for longer than that are destroyed automatically
+         *          (lazily from within get() and start(), at most once per second).
+         *          If a maximum number of sessions is set and start() needs to create a new session while that number is reached, the least
+         *          recently accessed sessions are destroyed (10% of the maximum at once).
+         *
          * @param storage The session storage to use.
+         * @param max_lifetime The maximum lifetime of a session. Zero disables the automatic expiry.
+         * @param max_sessions The maximum number of sessions. Zero means unlimited.
          */
         explicit
-        manager(std::shared_ptr<storage> storage);
+        manager(std::shared_ptr<storage> storage, std::chrono::seconds max_lifetime = std::chrono::seconds::zero(), std::size_t max_sessions = 0);
 
         /**
          * Copy constructor.
@@ -180,6 +187,17 @@ namespace malloy::http::sessions
     private:
         std::shared_ptr<storage> m_storage;
         std::mutex m_lock; // protects sessions
+        std::chrono::seconds m_max_lifetime;
+        std::size_t m_max_sessions;
+        std::chrono::steady_clock::time_point m_last_expiry;
+
+        /**
+         * Destroys expired sessions (if a maximum lifetime is set).
+         *
+         * @note The caller must hold the lock.
+         */
+        void
+        expire();
 
         /**
          * Gets the session ID from a request (if any).

@@ -58,6 +58,26 @@ namespace malloy::http::sessions
         virtual
         std::size_t
         destroy_expired(const std::chrono::seconds& max_lifetime) = 0;
+
+        /**
+         * Get the number of sessions.
+         *
+         * @return The number of sessions.
+         */
+        [[nodiscard]]
+        virtual
+        std::size_t
+        size() const = 0;
+
+        /**
+         * Destroy the sessions that were least recently accessed.
+         *
+         * @param count The number of sessions to destroy.
+         * @return The number of sessions that were destroyed.
+         */
+        virtual
+        std::size_t
+        destroy_oldest(std::size_t count) = 0;
     };
 
 }

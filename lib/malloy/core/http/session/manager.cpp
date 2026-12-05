@@ -7,6 +7,7 @@
     #include <openssl/rand.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <random>
 #include <stdexcept>
@@ -15,8 +16,11 @@
 using namespace malloy::http;
 using namespace malloy::http::sessions;
 
-manager::manager(std::shared_ptr<storage> storage) :
-    m_storage(std::move(storage))
+manager::manager(std::shared_ptr<storage> storage, const std::chrono::seconds max_lifetime, const std::size_t max_sessions) :
+    m_storage(std::move(storage)),
+    m_max_lifetime(max_lifetime),
+    m_max_sessions(max_sessions),
+    m_last_expiry(std::chrono::steady_clock::now())
 {
     if (!m_storage)
         throw std::invalid_argument("no valid storage provided.");
@@ -44,6 +48,9 @@ manager::get(const id_type& ses_id)
     // Acquire mutex
     std::lock_guard lock(m_lock);
 
+    // Get rid of expired sessions first
+    expire();
+
     // Check if storage has a session for this ID
     return m_storage->get(ses_id);
 }
@@ -58,6 +65,9 @@ manager::start(const request<>& req, response<>& resp)
     // Acquire the mutex
     std::lock_guard lock(m_lock);
 
+    // Get rid of expired sessions first
+    expire();
+
     std::shared_ptr<session> session;
 
     // Get existing session (if any)
@@ -67,6 +77,13 @@ manager::start(const request<>& req, response<>& resp)
 
     // Otherwise create a new one
     if (!session) {
+        // Make room if we hit the maximum number of sessions.
+        // Destroy more than one at once, otherwise every new session would require going through all sessions.
+        if (m_max_sessions > 0) {
+            if (const std::size_t count = m_storage->size(); count >= m_max_sessions)
+                m_storage->destroy_oldest(std::max(count - m_max_sessions + 1, m_max_sessions / 10));
+        }
+
         // Generate a new session ID
         const id_type id = generate_id();
 
@@ -133,6 +150,21 @@ bool
 manager::is_valid(const id_type& id)
 {
     return get(id) != nullptr;
+}
+
+void
+manager::expire()
+{
+    if (m_max_lifetime <= std::chrono::seconds::zero())
+        return;
+
+    // Don't go through all sessions on every request
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_last_expiry < std::chrono::seconds(1))
+        return;
+    m_last_expiry = now;
+
+    m_storage->destroy_expired(m_max_lifetime);
 }
 
 std::optional<id_type>

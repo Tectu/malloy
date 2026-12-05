@@ -3,8 +3,11 @@
 #include "storage.hpp"
 #include "session.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace malloy::http::sessions
 {
@@ -102,6 +105,32 @@ namespace malloy::http::sessions
                 const auto& [id, rec] = item;
                 return rec->access_time_older_than(max_lifetime);
             });
+        }
+
+        [[nodiscard]]
+        std::size_t
+        size() const override
+        {
+            return m_sessions.size();
+        }
+
+        std::size_t
+        destroy_oldest(std::size_t count) override
+        {
+            count = std::min(count, m_sessions.size());
+            if (count == 0)
+                return 0;
+
+            std::vector<std::pair<record::time_point_t, id_type>> sessions;
+            sessions.reserve(m_sessions.size());
+            for (const auto& [id, rec] : m_sessions)
+                sessions.emplace_back(rec->access_time(), id);
+
+            std::ranges::nth_element(sessions, std::next(std::begin(sessions), static_cast<std::ptrdiff_t>(count - 1)));
+            for (std::size_t i = 0; i < count; ++i)
+                m_sessions.erase(sessions[i].second);
+
+            return count;
         }
 
     private:
