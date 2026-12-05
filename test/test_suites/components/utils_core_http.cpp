@@ -128,4 +128,25 @@ TEST_SUITE("components - core - utils - http - cookies")
         }
     }
 
+
+    TEST_CASE("cookie values containing '='")
+    {
+        malloy::http::request req;
+        req.insert(malloy::http::field::cookie, "foo=bar; data=YWJj==; empty=");
+
+        CHECK_EQ(cookie_value(req, "data"), "YWJj==");
+        CHECK_EQ(cookie_value(req, "foo"), "bar");
+        CHECK_EQ(cookie_value(req, "empty"), "");
+    }
+
+    TEST_CASE("parse_cookies()")
+    {
+        using vec_t = std::vector<std::pair<std::string_view, std::string_view>>;
+
+        CHECK_EQ(malloy::http::parse_cookies(""), vec_t{ });
+        CHECK_EQ(malloy::http::parse_cookies("foo=bar"), vec_t{ { "foo", "bar" } });
+        CHECK_EQ(malloy::http::parse_cookies("foo=bar; one=two"), vec_t{ { "foo", "bar" }, { "one", "two" } });
+        CHECK_EQ(malloy::http::parse_cookies("foo=bar;one=two ;  x=a=b"), vec_t{ { "foo", "bar" }, { "one", "two" }, { "x", "a=b" } });
+        CHECK_EQ(malloy::http::parse_cookies("invalid; =nope; foo=bar;"), vec_t{ { "foo", "bar" } });
+    }
 }

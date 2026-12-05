@@ -2,6 +2,7 @@
 
 #include "cookie.hpp"
 #include "types.hpp"
+#include "utils.hpp"
 
 #include <boost/beast/http/string_body.hpp>
 
@@ -56,15 +57,9 @@ namespace malloy::http
             {
                 const auto& [begin, end] = msg_t::base().equal_range(field::cookie);
                 for (auto it = begin; it != end; it++) {
-                    const auto &str = it->value();
-
-                    const auto &sep_pos = it->value().find('=');
-                    if (sep_pos == std::string::npos)
-                        continue;
-
-                    std::string key{str.substr(0, sep_pos)};
-                    std::string value{str.substr(sep_pos + 1)};
-                    m_cookies.insert_or_assign(std::move(key), std::move(value));
+                    // Keep the first occurrence (same as cookie_value())
+                    for (const auto& [name, value] : parse_cookies(it->value()))
+                        m_cookies.try_emplace(std::string{ name }, value);
                 }
             }
         }

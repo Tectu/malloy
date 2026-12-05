@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace malloy::http
@@ -123,6 +124,55 @@ namespace malloy::http
     }
 
     /**
+     * Parses the value of a Cookie header field.
+     *
+     * Example:
+     *   input:  "foo=bar; session=abc=="
+     *   output:
+     *     - { "foo", "bar" }
+     *     - { "session", "abc==" }
+     *
+     * @note Pairs without a name or without a '=' are ignored.
+     *
+     * @param field_value The value of the Cookie header field.
+     * @return The cookies as name/value pairs (in order of appearance).
+     */
+    [[nodiscard]]
+    inline
+    std::vector<std::pair<std::string_view, std::string_view>>
+    parse_cookies(std::string_view field_value)
+    {
+        const auto trim = [](std::string_view str) {
+            constexpr std::string_view whitespace = " \t";
+            const auto begin = str.find_first_not_of(whitespace);
+            if (begin == std::string_view::npos)
+                return std::string_view{ };
+            return str.substr(begin, str.find_last_not_of(whitespace) - begin + 1);
+        };
+
+        std::vector<std::pair<std::string_view, std::string_view>> ret;
+        while (!field_value.empty()) {
+            // Next pair
+            const auto sep_pos = field_value.find(';');
+            const auto pair = field_value.substr(0, sep_pos);
+            field_value = (sep_pos == std::string_view::npos) ? std::string_view{ } : field_value.substr(sep_pos + 1);
+
+            // Split name & value. The value itself may contain '=' (eg. base64)
+            const auto eq_pos = pair.find('=');
+            if (eq_pos == std::string_view::npos)
+                continue;
+
+            const auto name = trim(pair.substr(0, eq_pos));
+            if (name.empty())
+                continue;
+
+            ret.emplace_back(name, trim(pair.substr(eq_pos + 1)));
+        }
+
+        return ret;
+    }
+
+    /**
      * Extracts a cookie value (if any).
      *
      * @tparam isReq
@@ -131,34 +181,17 @@ namespace malloy::http
      * @param cookie_name The cookie name.
      * @return The cookie value (if any).
      */
-    // ToDo: This implementation could use some love. It's comparably inefficient as we're splitting first on each
-    //       cookie value separation ("; ") and then on each value-pair separator ("="). A more elegant implementation
-    //       would just continuously advance through the string.
     template<bool isReq, typename Fields>
     [[nodiscard]]
     std::optional<std::string_view>
     cookie_value(const boost::beast::http::header<isReq, Fields>& header, const std::string_view cookie_name)
     {
-        using namespace std::string_view_literals;
-
-        // Get cookie field
-        const auto& it = header.find(field::cookie);
-        if (it == header.cend())
-            return std::nullopt;
-
-        // Split pairs
-        const auto& pairs = split_header_value(it->value());
-
-        // Check each pair
-        for (const std::string_view& pair : pairs) {
-            // Split
-            const auto& parts = malloy::split(pair, "="sv);
-            if (parts.size() != 2)
-                continue;
-
-            // Check cookie name
-            if (parts[0] == cookie_name)
-                return parts[1];
+        const auto& [begin, end] = header.equal_range(field::cookie);
+        for (auto it = begin; it != end; ++it) {
+            for (const auto& [name, value] : parse_cookies(it->value())) {
+                if (name == cookie_name)
+                    return value;
+            }
         }
 
         return std::nullopt;

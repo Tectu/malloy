@@ -29,5 +29,20 @@ TEST_SUITE("components - request")
         }
     }
 
+
+    TEST_CASE("cookies")
+    {
+        bhttp::request<bhttp::string_body> req;
+        req.set(field::cookie, "foo=bar; sessionId=abc; data=YWJj==");
+
+        request mreq{ std::move(req) };
+
+        CHECK_EQ(mreq.cookies().size(), 3);
+        CHECK(mreq.has_cookie("foo"));
+        CHECK(mreq.has_cookie("sessionId"));
+        CHECK_EQ(mreq.cookies().at("foo"), "bar");
+        CHECK_EQ(mreq.cookies().at("sessionId"), "abc");
+        CHECK_EQ(mreq.cookies().at("data"), "YWJj==");
+    }
 }
 
