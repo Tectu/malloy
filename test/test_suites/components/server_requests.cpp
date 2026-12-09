@@ -1,17 +1,22 @@
+#include "../../coroutine_executor.hpp"
 #include "../../test.hpp"
 #include "../../tls_data.hpp"
 
+#include <malloy/client/controller.hpp>
 #include <malloy/server/routing_context.hpp>
 #include <malloy/server/routing/router.hpp>
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http.hpp>
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -192,6 +197,122 @@ TEST_SUITE("server - requests")
         CHECK(post(101).starts_with("HTTP/1.1 413"));
     }
 
+    TEST_CASE("request body limit [chunked]")
+    {
+        constexpr std::uint16_t port = 25146;
+
+        auto ctx = make_ctx(port, 100);
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = req.body();
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        // Without a Content-Length the limit can only be enforced while reading the body
+        const auto post = [](const std::size_t size) {
+            std::ostringstream chunk_size;
+            chunk_size << std::hex << size;
+
+            return raw_request(
+                port,
+                "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n" +
+                chunk_size.str() + "\r\n" + std::string(size, 'a') + "\r\n0\r\n\r\n"
+            );
+        };
+
+        const auto resp_ok = post(100);
+        CHECK(resp_ok.starts_with("HTTP/1.1 200"));
+        CHECK(resp_ok.ends_with(std::string(100, 'a')));
+
+        const auto resp_too_large = post(101);
+        CHECK(resp_too_large.starts_with("HTTP/1.1 413"));
+        CHECK_EQ(count_responses(resp_too_large), 1);
+    }
+
+    TEST_CASE("consecutive requests on the same connection")
+    {
+        constexpr std::uint16_t port = 25147;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = req.body();
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        boost::asio::io_context ioc;
+        boost::asio::ip::tcp::socket socket{ ioc };
+        socket.connect({ boost::asio::ip::make_address(addr), port });
+
+        // Each request is only sent after the response to the previous one arrived
+        boost::beast::flat_buffer buffer;
+        for (const std::string_view body : { "first", "second", "third" }) {
+            CAPTURE(body);
+
+            boost::asio::write(socket, boost::asio::buffer("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + std::string{ body }));
+
+            boost::beast::http::response<boost::beast::http::string_body> resp;
+            boost::system::error_code ec;
+            boost::beast::http::read(socket, buffer, resp, ec);
+            REQUIRE_FALSE(ec);
+            CHECK_EQ(resp.result(), malloy::http::status::ok);
+            CHECK_EQ(resp.body(), body);
+            CHECK(resp.keep_alive());
+        }
+    }
+
+    TEST_CASE("pipelined request following a request body")
+    {
+        constexpr std::uint16_t port = 25148;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = req.body();
+            return resp;
+        });
+        ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = "second";
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        // The data following the body must not be lost
+        const auto resp = raw_request(
+            port,
+            "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nfirst"
+            "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        );
+        CHECK_EQ(count_responses(resp), 2);
+        CHECK_NE(resp.find("\r\n\r\nfirstHTTP/1.1 200"), std::string::npos);
+        CHECK(resp.ends_with("\r\n\r\nsecond"));
+    }
+
+    TEST_CASE("connections are accepted after a client reset its connection")
+    {
+        constexpr std::uint16_t port = 25149;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        auto session = start(std::move(ctx));
+
+        // Closing with a zero linger timeout sends a reset instead of a regular close
+        boost::asio::io_context ioc;
+        for (int i = 0; i < 5; i++) {
+            boost::asio::ip::tcp::socket socket{ ioc };
+            socket.connect({ boost::asio::ip::make_address(addr), port });
+            socket.set_option(boost::asio::socket_base::linger{ true, 0 });
+            socket.close();
+        }
+
+        CHECK(raw_request(port, "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").starts_with("HTTP/1.1 200"));
+    }
+
     TEST_CASE("header injection")
     {
         constexpr std::uint16_t port = 25137;
@@ -261,6 +382,44 @@ TEST_SUITE("server - requests")
 
             CHECK(raw_request(port, req).starts_with("HTTP/1.1 200"));
         }
+    }
+
+    TEST_CASE("HTTPS requests")
+    {
+        constexpr std::uint16_t port = 25150;
+
+        auto ctx = make_ctx(port);
+        REQUIRE(ctx.init_tls(std::string{ malloy::tests::embedded::tls_cert }, std::string{ malloy::tests::embedded::tls_key }));
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = req.body();
+            return resp;
+        });
+        auto session = start(std::move(ctx));
+
+        co_spawn([]() -> malloy::awaitable<void> {
+            malloy::client::controller::config cfg;
+            cfg.logger = spdlog::default_logger();
+            malloy::client::controller ctrl{ cfg };
+            REQUIRE(ctrl.init_tls());
+            ctrl.add_ca(std::string{ malloy::tests::embedded::tls_cert });
+
+            auto client_session = start(ctrl);
+
+            // Each request uses its own connection: Handshake, request with body, response and TLS shutdown
+            for (const std::string_view body : { "first", "second" }) {
+                CAPTURE(body);
+
+                malloy::http::request<> req{ malloy::http::method::post, addr, port, "/echo" };
+                req.body() = body;
+                req.prepare_payload();
+
+                auto resp = co_await ctrl.https_request(req);
+                REQUIRE(resp);
+                CHECK_EQ(resp->result(), malloy::http::status::ok);
+                CHECK_EQ(resp->body(), body);
+            }
+        });
     }
 #endif
 
