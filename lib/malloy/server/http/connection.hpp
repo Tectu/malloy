@@ -13,6 +13,7 @@
 #include <spdlog/logger.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -67,6 +68,9 @@ namespace malloy::server::http
                 auto parser = std::make_shared<boost::beast::http::request_parser<body_t>>(std::move(*m_parser));
                 parser->get().base() = m_header;
                 std::invoke(setup, parser->get().body());
+
+                // The body gets its own timeout. The one set for reading the header might have (nearly) expired by now.
+                boost::beast::get_lowest_layer(m_parent->derived().stream()).expires_after(std::chrono::seconds(30));
 
                 // Note: We're reading into the connection's buffer so that any data following the body (eg. pipelined requests) is not lost.
                 boost::beast::http::async_read(
@@ -245,6 +249,11 @@ namespace malloy::server::http
             // Store a type-erased version of the shared
             // pointer in the class to keep it alive.
             m_response = sp;
+
+            // Set the timeout.
+            // The one set for reading the request also covered the time the handler took. A write started after the
+            // timeout expired fails right away and the client would never receive the response.
+            boost::beast::get_lowest_layer(derived().stream()).expires_after(std::chrono::seconds(30));
 
             // Write the response
             boost::beast::http::async_write(
