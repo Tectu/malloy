@@ -1,12 +1,19 @@
 #include "connection_detector.hpp"
 #include "connection_plain.hpp"
 #include "../routing/router.hpp"
+#include "../../core/tcp/stream.hpp"
 
 #if MALLOY_FEATURE_TLS
     #include "connection_tls.hpp"
 #endif
 
+#include <boost/asio/as_tuple.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/beast/core.hpp>
 #include <spdlog/logger.h>
+
+#include <chrono>
+#include <stdexcept>
 
 using namespace malloy::server::http;
 
@@ -81,90 +88,69 @@ private:
     }
 };
 
-connection_detector::connection_detector(
+malloy::awaitable<void>
+malloy::server::http::detect_and_run(
     std::shared_ptr<spdlog::logger> logger,
-    boost::asio::ip::tcp::socket&& socket,
-    std::shared_ptr<boost::asio::ssl::context> ctx,
+    boost::asio::ip::tcp::socket socket,
+    [[maybe_unused]] std::shared_ptr<boost::asio::ssl::context> ctx,
     std::shared_ptr<const std::filesystem::path> doc_root,
     std::shared_ptr<malloy::server::router> router,
     connection_config cfg
-) :
-    m_logger(std::move(logger)),
-    m_stream(std::move(socket)),
-    m_ctx(std::move(ctx)),
-    m_doc_root(std::move(doc_root)),
-    m_router(std::move(router)),
-    m_cfg{std::move(cfg)}
+)
 {
     // Sanity check logger
-    if (!m_logger)
+    if (!logger)
         throw std::invalid_argument("no valid logger provided.");
-}
 
-void
-connection_detector::run()
-{
+    malloy::tcp::stream<> stream{ std::move(socket) };
+    boost::beast::flat_buffer buffer;
+
     // Set the timeout.
-    boost::beast::get_lowest_layer(m_stream).expires_after(std::chrono::seconds(30));
+    boost::beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(30));
 
     // Detect a TLS handshake
-    boost::beast::async_detect_ssl(
-        m_stream,
-        m_buffer,
-        boost::beast::bind_front_handler(
-            &connection_detector::on_detect,
-            shared_from_this()
-        )
+    [[maybe_unused]] const auto [ec, is_tls] = co_await boost::beast::async_detect_ssl(
+        stream,
+        buffer,
+        boost::asio::as_tuple(boost::asio::use_awaitable)
     );
-}
-
-// ToDo: It might be okay to move the m_logger instance into the newly created connection.
-void
-connection_detector::on_detect(boost::beast::error_code ec, [[maybe_unused]] bool result)
-{
     if (ec) {
-        m_logger->critical("connection type detection error: {}", ec.message());
-        return;
+        logger->critical("connection type detection error: {}", ec.message());
+        co_return;
     }
 
 #if MALLOY_FEATURE_TLS
     // TLS connection
-    if (result && m_ctx) {
-        launch(
-            std::make_shared<connection_tls>(
-                m_logger,
-                m_stream.release_socket(),
-                m_ctx,
-                std::move(m_buffer),
-                m_doc_root,
-                std::make_shared<router_adaptor<connection_tls>>(m_router)
-            )
+    if (is_tls && ctx) {
+        auto conn = std::make_shared<connection_tls>(
+            logger,
+            stream.release_socket(),
+            ctx,
+            std::move(buffer),
+            doc_root,
+            std::make_shared<router_adaptor<connection_tls>>(router)
         );
-        return;
+        conn->cfg = cfg;
+        conn->run();
+
+        co_return;
     }
 
     // Don't serve plain connections on a TLS listener unless explicitly allowed
-    if (m_ctx && !m_cfg.allow_plain) {
-        m_logger->info("rejecting plain connection on TLS listener.");
-        return;
+    if (ctx && !cfg.allow_plain) {
+        logger->info("rejecting plain connection on TLS listener.");
+        co_return;
     }
 #endif
 
     // Plain connection
-    launch(
-        std::make_shared<connection_plain>(
-            m_logger,
-            m_stream.release_socket(),
-            std::move(m_buffer),
-            m_doc_root,
-            std::make_shared<router_adaptor<connection_plain>>(m_router)
-        )
+    auto conn = std::make_shared<connection_plain>(
+        logger,
+        stream.release_socket(),
+        std::move(buffer),
+        doc_root,
+        std::make_shared<router_adaptor<connection_plain>>(router)
     );
-}
-
-void
-connection_detector::launch(auto&& conn)
-{
-    conn->cfg = m_cfg;
+    conn->cfg = cfg;
     conn->run();
 }

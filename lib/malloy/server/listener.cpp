@@ -9,9 +9,40 @@
 
 #include <chrono>
 #include <exception>
+#include <string_view>
 
 using namespace malloy;
 using namespace malloy::server;
+
+namespace
+{
+
+    /**
+     * Logs the exception that escaped a coroutine (if any).
+     *
+     * @param logger The logger to use.
+     * @param level The log level.
+     * @param context What the coroutine was doing.
+     * @param e The exception (if any).
+     */
+    void
+    log_exception(spdlog::logger& logger, const spdlog::level::level_enum level, const std::string_view context, const std::exception_ptr e)
+    {
+        if (!e)
+            return;
+
+        try {
+            std::rethrow_exception(e);
+        }
+        catch (const std::exception& ex) {
+            logger.log(level, "{}: {}", context, ex.what());
+        }
+        catch (...) {
+            logger.log(level, "{}: unknown exception", context);
+        }
+    }
+
+}
 
 listener::listener(
     std::shared_ptr<spdlog::logger> logger,
@@ -93,18 +124,7 @@ listener::run()
             return self->accept_loop();
         },
         [logger = m_logger](const std::exception_ptr e) {
-            if (!e)
-                return;
-
-            try {
-                std::rethrow_exception(e);
-            }
-            catch (const std::exception& ex) {
-                logger->critical("listener stopped accepting connections: {}", ex.what());
-            }
-            catch (...) {
-                logger->critical("listener stopped accepting connections: unknown exception");
-            }
+            log_exception(*logger, spdlog::level::critical, "listener stopped accepting connections", e);
         }
     );
 }
@@ -160,18 +180,22 @@ listener::accept_loop()
         );
         connection_logger->info("accepting incoming connection");
 
-        // Create the http detector connection
-        // This will automatically spawn the correct type of connection (eg. plain or TLS).
-        auto connection = std::make_shared<http::connection_detector>(
-            connection_logger,
-            std::move(socket),
-            m_tls_ctx,
-            m_doc_root,
-            m_router,
-            m_connection_cfg
+        // Run the connection in its own coroutine, within its own strand.
+        // This will automatically run the correct type of connection (eg. plain or TLS).
+        auto executor = socket.get_executor();
+        boost::asio::co_spawn(
+            std::move(executor),
+            http::detect_and_run(
+                connection_logger,
+                std::move(socket),
+                m_tls_ctx,
+                m_doc_root,
+                m_router,
+                m_connection_cfg
+            ),
+            [connection_logger](const std::exception_ptr e) {
+                log_exception(*connection_logger, spdlog::level::err, "unhandled exception in connection", e);
+            }
         );
-
-        // Run the HTTP connection
-        connection->run();
     }
 }
