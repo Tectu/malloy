@@ -1,8 +1,14 @@
 #include "listener.hpp"
 #include "http/connection_detector.hpp"
 
+#include <boost/asio/as_tuple.hpp>
+#include <boost/asio/co_spawn.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <spdlog/logger.h>
+
+#include <chrono>
+#include <exception>
 
 using namespace malloy;
 using namespace malloy::server;
@@ -79,95 +85,93 @@ listener::run()
         return;
     }
 
-    // ToDo: This can most likely be replaced to a call to this->do_accept()
-
-    // We need to be executing within a strand to perform async operations on the I/O objects in this connection.
-    boost::asio::dispatch(
+    // We need to be executing within a strand to perform async operations on the acceptor.
+    // The coroutine keeps the listener alive.
+    boost::asio::co_spawn(
         m_acceptor.get_executor(),
-        boost::beast::bind_front_handler(
-            &listener::do_accept,
-            this->shared_from_this()
-        )
+        [self = shared_from_this()] {
+            return self->accept_loop();
+        },
+        [logger = m_logger](const std::exception_ptr e) {
+            if (!e)
+                return;
+
+            try {
+                std::rethrow_exception(e);
+            }
+            catch (const std::exception& ex) {
+                logger->critical("listener stopped accepting connections: {}", ex.what());
+            }
+            catch (...) {
+                logger->critical("listener stopped accepting connections: unknown exception");
+            }
+        }
     );
 }
 
-void
-listener::do_accept()
+malloy::awaitable<void>
+listener::accept_loop()
 {
-    m_logger->trace("listener::do_accept()");
+    while (true) {
+        m_logger->trace("listener::accept_loop()");
 
-    // The new connection gets its own strand.
-    m_acceptor.async_accept(
-        boost::asio::make_strand(m_io_ctx),
-        boost::beast::bind_front_handler(
-            &listener::on_accept,
-            shared_from_this())
-    );
-}
+        // The new connection gets its own strand.
+        auto [ec, peer] = co_await m_acceptor.async_accept(
+            boost::asio::make_strand(m_io_ctx),
+            boost::asio::as_tuple(boost::asio::use_awaitable)
+        );
 
-void
-listener::on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket socket)
-{
-    m_logger->trace("listener::on_accept()");
+        // Check for errors
+        if (ec) {
+            // The acceptor was closed (eg. server shutting down)
+            if (ec == boost::asio::error::operation_aborted || !m_acceptor.is_open())
+                co_return;
 
-    // Check for errors
-    if (ec) {
-        // The acceptor was closed (eg. server shutting down)
-        if (ec == boost::asio::error::operation_aborted || !m_acceptor.is_open())
-            return;
+            m_logger->error("listener::accept_loop(): {}", ec.message());
 
-        m_logger->error("listener::on_accept(): {}", ec.message());
+            // Out of resources (eg. file descriptors). Wait a bit before trying again instead of spinning.
+            if (ec == boost::asio::error::no_descriptors || ec == boost::asio::error::no_buffer_space || ec == boost::asio::error::no_memory) {
+                m_accept_retry_timer.expires_after(std::chrono::milliseconds(100));
+                const auto [timer_ec] = co_await m_accept_retry_timer.async_wait(boost::asio::as_tuple(boost::asio::use_awaitable));
+                if (timer_ec)
+                    co_return;
+            }
 
-        // Out of resources (eg. file descriptors). Wait a bit before trying again instead of spinning.
-        if (ec == boost::asio::error::no_descriptors || ec == boost::asio::error::no_buffer_space || ec == boost::asio::error::no_memory) {
-            m_accept_retry_timer.expires_after(std::chrono::milliseconds(100));
-            m_accept_retry_timer.async_wait(
-                [self = shared_from_this()](const boost::beast::error_code& timer_ec) {
-                    if (!timer_ec)
-                        self->do_accept();
-                }
-            );
-            return;
+            // Accept another connection
+            continue;
         }
 
-        // Accept another connection
-        do_accept();
-        return;
+        // Get the remote endpoint
+        // The peer might have already reset the connection at this point.
+        boost::asio::ip::tcp::socket socket{ std::move(peer) };
+        const auto remote = socket.remote_endpoint(ec);
+        if (ec) {
+            m_logger->debug("listener::accept_loop(): could not get remote endpoint: {}", ec.message());
+            continue;
+        }
+
+        // Setup connection logger
+        auto connection_logger = m_connection_logger->clone(
+            fmt::format(
+                "{}:{}",
+                remote.address().to_string(),
+                remote.port()
+            )
+        );
+        connection_logger->info("accepting incoming connection");
+
+        // Create the http detector connection
+        // This will automatically spawn the correct type of connection (eg. plain or TLS).
+        auto connection = std::make_shared<http::connection_detector>(
+            connection_logger,
+            std::move(socket),
+            m_tls_ctx,
+            m_doc_root,
+            m_router,
+            m_connection_cfg
+        );
+
+        // Run the HTTP connection
+        connection->run();
     }
-
-    // Get the remote endpoint
-    // The peer might have already reset the connection at this point.
-    const auto remote = socket.remote_endpoint(ec);
-    if (ec) {
-        m_logger->debug("listener::on_accept(): could not get remote endpoint: {}", ec.message());
-        do_accept();
-        return;
-    }
-
-    // Setup connection logger
-    auto connection_logger = m_connection_logger->clone(
-        fmt::format(
-            "{}:{}",
-            remote.address().to_string(),
-            remote.port()
-        )
-    );
-    connection_logger->info("accepting incoming connection");
-
-    // Create the http detector connection
-    // This will automatically spawn the correct type of connection (eg. plain or TLS).
-    auto connection = std::make_shared<http::connection_detector>(
-        connection_logger,
-        std::move(socket),
-        m_tls_ctx,
-        m_doc_root,
-        m_router,
-        m_connection_cfg
-    );
-
-    // Run the HTTP connection
-    connection->run();
-
-    // Accept another connection
-    do_accept();
 }

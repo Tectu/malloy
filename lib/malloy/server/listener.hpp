@@ -1,6 +1,7 @@
 #pragma once
 
 #include "http/connection_config.hpp"
+#include "../core/awaitable.hpp"
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -123,19 +124,11 @@ namespace malloy::server
         http::connection_config m_connection_cfg;
 
         /**
-         * Start accepting incoming requests.
+         * Accepts incoming connections until the acceptor gets closed.
          */
-        void
-        do_accept();
-
-        /**
-         * Asynchronous acceptor handler.
-         *
-         * @param ec The error code.
-         * @param socket The socket.
-         */
-        void
-        on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket socket);
+        [[nodiscard]]
+        awaitable<void>
+        accept_loop();
     };
 
 }
