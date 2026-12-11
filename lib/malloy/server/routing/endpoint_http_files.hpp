@@ -41,26 +41,37 @@ namespace malloy::server
         }
 
         [[nodiscard]]
-        handle_retr
-        handle(const req_t& req, const http::connection_t& conn) const override
+        awaitable<handle_retr>
+        handle(const req_t& gens, const http::connection_t& conn) const override
         {
-            std::visit([this, conn](auto& gen) {
-                gen->template body<boost::beast::http::string_body>([this, conn](auto&& req) {
-                    malloy::http::request<> req_clone{ req };
-                    malloy::http::chop_resource(req_clone, resource_base);
-
-                    // Create response
-                    auto resp = malloy::http::generator::file(req_clone, base_path);
-                    std::visit([this]<typename Resp>(Resp& resp){ resp.set(malloy::http::field::cache_control, cache_control); }, resp);  // Add Cache-Control header
-
-                    // Send
-                    writer(req, std::move(resp), conn);
-                    });
+            co_await std::visit(
+                [this, &conn](const auto& gen) {
+                    return this->serve(gen, conn);
                 },
-                req
+                gens
             );
 
-            return std::nullopt;
+            co_return std::nullopt;
+        }
+
+    private:
+        [[nodiscard]]
+        awaitable<void>
+        serve(const auto& gen, const http::connection_t& conn) const
+        {
+            const auto req = co_await gen->template body<boost::beast::http::string_body>();
+            if (!req)
+                co_return;
+
+            malloy::http::request<> req_clone{ *req };
+            malloy::http::chop_resource(req_clone, resource_base);
+
+            // Create response
+            auto resp = malloy::http::generator::file(req_clone, base_path);
+            std::visit([this]<typename Resp>(Resp& resp){ resp.set(malloy::http::field::cache_control, cache_control); }, resp);  // Add Cache-Control header
+
+            // Send
+            co_await writer(*req, std::move(resp), conn);
         }
     };
 

@@ -9,6 +9,7 @@
 #include "../http/connection_plain.hpp"
 #include "../http/connection_t.hpp"
 #include "../http/preflight_config.hpp"
+#include "../../core/awaitable.hpp"
 #include "../../core/type_traits.hpp"
 #include "../../core/http/generator.hpp"
 #include "../../core/http/http.hpp"
@@ -44,12 +45,6 @@ namespace malloy::server
 
     namespace detail
     {
-
-        template<typename T, typename... Args>
-        concept has_write = requires(T t, Args... args)
-        {
-            t.do_write(std::forward<Args>(args)...);
-        };
 
         /**
          * @brief Provides a default Filter to ease use of interface
@@ -87,14 +82,17 @@ namespace malloy::server
         /**
          * Send a response.
          *
-         * @tparam Connection
+         * @note The request header and the connection need to stay valid until the returned awaitable completed.
+         *
          * @param req The request to which we're responding.
          * @param resp The response.
          * @param connection The connection.
+         * @param server_str The value of the Server header field.
          */
         template<typename Body>
-        void
-        send_response(const boost::beast::http::request_header<>& req, malloy::http::response<Body>&& resp, http::connection_t connection, std::string_view server_str)
+        [[nodiscard]]
+        awaitable<void>
+        send_response(const boost::beast::http::request_header<>& req, malloy::http::response<Body> resp, const http::connection_t& connection, const std::string_view server_str)
         {
             // Add more information to the response
             resp.version(req.version());
@@ -107,18 +105,19 @@ namespace malloy::server
             // A response to a HEAD request must not contain a body (but the same header fields as for a GET request).
             // Beast doesn't know about the request so we have to drop the body ourselves.
             if (req.method() == malloy::http::method::head) {
-                std::visit(
-                    [hdr = std::move(resp.base())](auto& c) mutable {
-                        c->do_write(boost::beast::http::response<boost::beast::http::empty_body>{ std::move(hdr) });
+                boost::beast::http::response<boost::beast::http::empty_body> head_resp{ std::move(resp.base()) };
+                co_await std::visit(
+                    [&head_resp](const auto& c) {
+                        return c->write(std::move(head_resp));
                     },
                     connection
                 );
-                return;
+                co_return;
             }
 
-            std::visit(
-                [resp = std::move(resp)](auto& c) mutable {
-                    c->do_write(std::move(resp));
+            co_await std::visit(
+                [&resp](const auto& c) {
+                    return c->write(std::move(resp));
                 },
                 connection
             );
@@ -139,10 +138,12 @@ namespace malloy::server
         make_endpt_writer_callback()
         {
             // Note: Don't capture `this` as the router might get moved.
+            // Note: The response is moved into the coroutine right away, the references to the request and the connection
+            //       need to stay valid until the returned awaitable completed.
             return [server_str = m_server_str]<typename R>(const auto& req, R&& resp, const auto& conn) {
-                std::visit(
+                return std::visit(
                     [&]<typename Re>(Re&& resp) {
-                        detail::send_response(req, std::forward<Re>(resp), conn, *server_str);
+                        return detail::send_response(req, std::forward<Re>(resp), conn, *server_str);
                     },
                     std::forward<R>(resp)
                 );
@@ -155,8 +156,9 @@ namespace malloy::server
             virtual
             ~abstract_req_validator() = default;
 
+            [[nodiscard]]
             virtual
-            bool
+            awaitable<bool>
             process(const boost::beast::http::request_header<>&, const http::connection_t& conn) = 0;
         };
 
@@ -173,16 +175,16 @@ namespace malloy::server
             {
             }
 
-            bool
+            awaitable<bool>
             process(const boost::beast::http::request_header<>& h, const http::connection_t& conn) override
             {
                 auto maybe_resp = std::invoke(m_validator, h);
                 if (!maybe_resp)
-                    return false;
-                else {
-                    writer(h, std::move(*maybe_resp), conn);
-                    return true;
-                }
+                    co_return false;
+
+                co_await writer(h, std::move(*maybe_resp), conn);
+
+                co_return true;
             }
 
         private:
@@ -199,15 +201,15 @@ namespace malloy::server
             }
 
             [[nodiscard]]
-            bool
+            awaitable<bool>
             process(const boost::beast::http::request_header<>& h, const http::connection_t& conn) const
             {
                 // Check both the raw target and its canonical form. Otherwise, a policy could be bypassed by writing the
                 // same resource differently (eg. "//secret", "/./secret" or "/secret?").
                 if (!matches(h.target()) && !matches(malloy::http::canonical_resource(h.target())))
-                    return false;
-                else
-                    return m_validator->process(h, conn);
+                    co_return false;
+
+                co_return co_await m_validator->process(h, conn);
             }
 
         private:
@@ -447,7 +449,9 @@ namespace malloy::server
                 m_logger->trace("adding policy: {}", resource);
 
             using policy_t = std::decay_t<Policy>;
-            auto writer = [server_str = m_server_str](const auto& header, auto&& resp, auto&& conn) { detail::send_response(header, std::forward<decltype(resp)>(resp), std::forward<decltype(conn)>(conn), *server_str); };
+            auto writer = [server_str = m_server_str](const auto& header, auto&& resp, const http::connection_t& conn) {
+                return detail::send_response(header, std::forward<decltype(resp)>(resp), conn, *server_str);
+            };
 
             m_policies.emplace_back(resource, std::make_unique<req_validator_impl<policy_t, decltype(writer)>>(std::forward<Policy>(policy), std::move(writer)));
         }
@@ -462,6 +466,8 @@ namespace malloy::server
          *
          * HTTP requests are first policy checked.
          *
+         * @note The references passed to this function need to stay valid until the returned awaitable completed.
+         *
          * @tparam isWebsocket
          * @tparam Connection
          * @param doc_root
@@ -472,18 +478,19 @@ namespace malloy::server
             bool isWebsocket = false,
             typename Derived,
             typename Connection>
-        void
+        [[nodiscard]]
+        awaitable<void>
         handle_request(
             const std::filesystem::path& doc_root,
             const req_generator<Derived>& req,
-            Connection&& connection
+            const Connection& connection
         )
         {
             // Handle policy
             // Note: For WS requests this already happened before the upgrade. See is_handled_by_policies_recursive().
             if constexpr (!isWebsocket) {
-                if (is_handled_by_policies<Derived>(req, connection))
-                    return;
+                if (co_await is_handled_by_policies<Derived>(req, connection))
+                    co_return;
             }
 
             // Check sub-routers
@@ -492,10 +499,10 @@ namespace malloy::server
                 malloy::http::chop_resource(req->header(), resource_base);
 
                 // Let the sub-router handle things from here...
-                sub_router->template handle_request<isWebsocket, Derived>(doc_root, std::move(req), connection);
+                co_await sub_router->template handle_request<isWebsocket, Derived>(doc_root, req, connection);
 
                 // We're done handling this request
-                return;
+                co_return;
             }
 
             //
@@ -504,9 +511,9 @@ namespace malloy::server
 
             // Forward to appropriate handler.
             if constexpr (isWebsocket)
-                handle_ws_request<Derived>(std::move(req), connection);
+                handle_ws_request<Derived>(req, connection);
             else
-                handle_http_request<Derived>(doc_root, std::move(req), connection);
+                co_await handle_http_request<Derived>(doc_root, req, connection);
         }
 
         /**
@@ -514,28 +521,30 @@ namespace malloy::server
          * request would be forwarded to.
          *
          * @note If rejected, the response is sent via the provided connection.
+         * @note The connection needs to stay valid until the returned awaitable completed.
          *
          * @param header The request header.
          * @param connection The HTTP connection.
          * @return Whether the request was rejected.
          */
         [[nodiscard]]
-        bool
+        awaitable<bool>
         is_handled_by_policies_recursive(boost::beast::http::request_header<> header, const http::connection_t& connection) const
         {
             // This router
             for (const auto& policy : m_policies) {
-                if (policy.process(header, connection))
-                    return true;
+                if (co_await policy.process(header, connection))
+                    co_return true;
             }
 
             // Sub-routers
             if (const auto [resource_base, sub_router] = find_sub_router(malloy::http::resource_string(header)); sub_router) {
                 malloy::http::chop_resource(header, resource_base);
-                return sub_router->is_handled_by_policies_recursive(std::move(header), connection);
+
+                co_return co_await sub_router->is_handled_by_policies_recursive(std::move(header), connection);
             }
 
-            return false;
+            co_return false;
         }
 
         /**
@@ -595,15 +604,15 @@ namespace malloy::server
 
         template<typename Derived>
         [[nodiscard]]
-        bool
+        awaitable<bool>
         is_handled_by_policies(const req_generator<Derived>& req, const http::connection_t& connection)
         {
-            return std::any_of(
-                std::cbegin(m_policies),
-                std::cend(m_policies),
-                [&](const policy_store& policy) {
-                    return policy.process(req->header(), connection);
-            });
+            for (const auto& policy : m_policies) {
+                if (co_await policy.process(req->header(), connection))
+                    co_return true;
+            }
+
+            co_return false;
         }
 
         /**
@@ -615,7 +624,8 @@ namespace malloy::server
          * @param connection The HTTP connection.
          */
         template<typename Derived>
-        void
+        [[nodiscard]]
+        awaitable<void>
         handle_http_request(
             const std::filesystem::path&,
             const req_generator<Derived>& req,
@@ -631,6 +641,7 @@ namespace malloy::server
             }
 
             const auto& header = req->header();
+            const http::request_generator_t gen{ req };
 
             // Check routes
             for (const auto& ep : *m_endpoints_http) {
@@ -639,18 +650,19 @@ namespace malloy::server
                     continue;
 
                 // Generate the response for the request
-                auto resp = ep->handle(req, connection);
+                auto resp = co_await ep->handle(gen, connection);
                 if (resp) {
                     // Send the response
-                    detail::send_response(req->header(), std::move(*resp), connection, *m_server_str);
+                    co_await detail::send_response(header, std::move(*resp), connection, *m_server_str);
                 }
 
                 // We're done handling this request
-                return;
+                co_return;
             }
 
             // If we end up where we have no meaningful way of handling this request
-            detail::send_response(req->header(), malloy::http::generator::bad_request("unknown request"), connection, *m_server_str);
+            auto resp = malloy::http::generator::bad_request("unknown request");
+            co_await detail::send_response(header, std::move(resp), connection, *m_server_str);
         }
 
         /**

@@ -2,6 +2,7 @@
 
 #include "endpoint_http.hpp"
 #include "type_traits.hpp"
+#include "../../core/awaitable.hpp"
 #include "../../core/http/response.hpp"
 #include "../../core/type_traits.hpp"
 
@@ -38,7 +39,7 @@ namespace malloy::server
         Handler filter;
         std::regex resource_base;
         handler_t<typename Handler::request_type> handler;
-        std::function<void(const boost::beast::http::request_header<>&, Response&&, const http::connection_t&)> writer;
+        std::function<awaitable<void>(const boost::beast::http::request_header<>&, Response&&, const http::connection_t&)> writer;
 
         [[nodiscard]]
         bool
@@ -62,24 +63,25 @@ namespace malloy::server
 
 
         [[nodiscard]]
-        handle_retr
+        awaitable<handle_retr>
         handle(const req_t& gens, const http::connection_t& conn) const override
         {
-            if (handler) {
-                std::visit(
-                    [this, conn]<typename Generator>(Generator && gen) {
-                        this->visit_bodies(std::forward<Generator>(gen), conn);
-                    },
-                    gens
-                );
+            if (!handler)
+                co_return malloy::http::generator::server_error("no valid handler available.");
 
-                return std::nullopt;
-            }
-            else
-                return malloy::http::generator::server_error("no valid handler available.");
+            co_await std::visit(
+                [this, &conn](const auto& gen) {
+                    return this->visit_bodies(gen, conn);
+                },
+                gens
+            );
+
+            co_return std::nullopt;
         }
+
     private:
-        void
+        [[nodiscard]]
+        awaitable<void>
         handle_req(const auto& req, const http::connection_t& conn) const
         {
             if constexpr (WantsCapture) {
@@ -93,26 +95,33 @@ namespace malloy::server
                         std::string{req.target()} };
                 }
 
-                std::vector<std::string> matches{// match_results[0] is the
-                                                 // input
-                                                 // string
-                                                 url_matches.begin() + 1,
-                                                 url_matches.end() };
+                // Note: match_results[0] is the input string
+                const std::vector<std::string> matches(url_matches.begin() + 1, url_matches.end());
 
-                writer(req, handler(req, matches), conn);
+                auto resp = handler(req, matches);
+                co_await writer(req, std::move(resp), conn);
             }
-            else
-                writer(req, handler(req), conn);
+            else {
+                auto resp = handler(req);
+                co_await writer(req, std::move(resp), conn);
+            }
         }
 
-        void
+        [[nodiscard]]
+        awaitable<void>
         visit_bodies(const auto& gen, const http::connection_t& conn) const
         {
             using body_t = typename Handler::request_type::body_type;
-            gen->template body<body_t>(
-                [this, conn](const auto& req) {
-                    this->handle_req(req, conn);
-                }, [&gen, this](auto& body) { filter.setup_body(gen->header(), body); });
+
+            const auto req = co_await gen->template body<body_t>(
+                [&gen, this](auto& body) {
+                    filter.setup_body(gen->header(), body);
+                }
+            );
+            if (!req)
+                co_return;
+
+            co_await handle_req(*req, conn);
         }
     };
 

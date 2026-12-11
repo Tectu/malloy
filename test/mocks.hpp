@@ -1,6 +1,10 @@
 #pragma once
 
+#include <malloy/core/awaitable.hpp>
+#include <malloy/core/error.hpp>
 #include <malloy/core/http/request.hpp>
+
+#include <expected>
 
 namespace malloy::mock::http
 {
@@ -21,20 +25,22 @@ namespace malloy::mock::http
                 return header_;
             }
 
-            template<typename Body, std::invocable<malloy::http::request<Body>&&> Callback, typename Setup>
-            void body(Callback&& done, Setup&& s)
+            template<typename Body, typename Setup>
+            malloy::awaitable< std::expected<malloy::http::request<Body>, malloy::error_code> >
+            body(Setup s)
             {
                 malloy::http::request<Body> r;
                 r.base() = header_;
                 s(r.body());
-                done(r);
+
+                co_return r;
             }
 
-            template<typename Body, std::invocable<malloy::http::request<Body>&&> Callback>
-            void body(Callback&& done)
+            template<typename Body>
+            malloy::awaitable< std::expected<malloy::http::request<Body>, malloy::error_code> >
+            body()
             {
-                malloy::http::request<Body> req{boost::beast::http::request<Body>{header_}};
-                done(std::move(req));
+                co_return malloy::http::request<Body>{ boost::beast::http::request<Body>{ header_ } };
             }
         };
     };

@@ -1,5 +1,6 @@
+#include "../../coroutine_executor.hpp"
 #include "../../test.hpp"
-#include "../../mocks.hpp" 
+#include "../../mocks.hpp"
 
 #include <malloy/core/http/request.hpp>
 #include <malloy/server/routing/endpoint_http_regex.hpp>
@@ -10,10 +11,17 @@ using namespace malloy::server;
 
 void endpt_handle(const auto& endpt, const std::string& url)
 {
-    malloy::http::request_header<> reqh;
-    reqh.target(url);
-    reqh.method(method::get);
-    [[maybe_unused]] const auto rs = endpt.handle(std::make_shared<malloy::mock::http::connection::request_generator>(reqh), http::connection_t{ std::shared_ptr<http::connection_plain>{nullptr} });
+    co_spawn([&]() -> malloy::awaitable<void> {
+        malloy::http::request_header<> reqh;
+        reqh.target(url);
+        reqh.method(method::get);
+
+        // Note: These need to outlive the awaitable returned by handle()
+        const http::request_generator_t gen{ std::make_shared<malloy::mock::http::connection::request_generator>(reqh) };
+        const http::connection_t conn{ std::shared_ptr<http::connection_plain>{nullptr} };
+
+        [[maybe_unused]] const auto rs = co_await endpt.handle(gen, conn);
+    });
 }
 
 TEST_SUITE("components - endpoints")
@@ -41,7 +49,7 @@ TEST_SUITE("components - endpoints")
             return generator::ok();
         };
         endpt.resource_base = input_reg;
-        endpt.writer = [](auto&&...){};
+        endpt.writer = [](auto&&...) -> malloy::awaitable<void> { co_return; };
 
         endpt_handle(endpt, input_url);
         CHECK(handler_called);
@@ -60,7 +68,7 @@ TEST_SUITE("components - endpoints")
             return generator::ok();
         };
         endpt.resource_base = input_reg;
-        endpt.writer = [](auto&&...) {};
+        endpt.writer = [](auto&&...) -> malloy::awaitable<void> { co_return; };
 
         endpt_handle(endpt, input_url);
         CHECK(handler_called);

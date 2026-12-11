@@ -23,10 +23,10 @@ namespace malloy::server
         }
 
         [[nodiscard]]
-        handle_retr
+        awaitable<handle_retr>
         handle(const req_t&, const http::connection_t&) const override
         {
-            return malloy::http::generator::redirect(status, resource_new);
+            co_return malloy::http::generator::redirect(status, resource_new);
         }
 
     };

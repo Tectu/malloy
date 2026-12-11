@@ -5,6 +5,8 @@
 
 #include <boost/beast/ssl/ssl_stream.hpp>
 
+#include <chrono>
+
 namespace malloy::server::http
 {
 
@@ -52,64 +54,41 @@ namespace malloy::server::http
             return std::move(m_stream);
         }
 
-        // Start the asynchronous operation
-        void
-        run()
+        // Called by the base class
+        [[nodiscard]]
+        awaitable<malloy::error_code>
+        hook_start()
         {
-            auto self = shared_from_this();
+            // Set the timeout.
+            boost::beast::get_lowest_layer(m_stream).expires_after(std::chrono::seconds(30));
 
-            // We need to be executing within a strand to perform async operations
-            // on the I/O objects in this session.
-            boost::asio::dispatch(m_stream.get_executor(), [self](){
-                // Set the timeout.
-                boost::beast::get_lowest_layer(self->m_stream).expires_after(std::chrono::seconds(30));
-
-                // Perform the SSL handshake
-                // Note, this is the buffered version of the handshake.
-                self->m_stream.async_handshake(
-                    boost::asio::ssl::stream_base::server,
-                    self->m_buffer.data(),
-                    boost::beast::bind_front_handler(
-                        &connection_tls::on_handshake,
-                        self
-                    )
-                );
-            });
-        }
-
-        void
-        on_handshake(boost::beast::error_code ec, const std::size_t bytes_used)
-        {
-            if (ec) {
-                // ToDO
-                return report_err(ec, "on_handshake()");
-            }
+            // Perform the SSL handshake
+            // Note, this is the buffered version of the handshake.
+            const auto [ec, bytes_used] = co_await m_stream.async_handshake(
+                boost::asio::ssl::stream_base::server,
+                m_buffer.data(),
+                boost::asio::as_tuple(boost::asio::use_awaitable)
+            );
+            if (ec)
+                co_return ec;
 
             // Consume the portion of the buffer used by the handshake
             m_buffer.consume(bytes_used);
 
-            do_read();
+            co_return malloy::error_code{ };
         }
 
-        void
-        do_close()
+        // Called by the base class
+        [[nodiscard]]
+        awaitable<void>
+        hook_close()
         {
             // Set the timeout.
             boost::beast::get_lowest_layer(m_stream).expires_after(std::chrono::seconds(30));
 
             // Perform the SSL shutdown
-            m_stream.async_shutdown(
-                boost::beast::bind_front_handler(
-                    &connection_tls::on_shutdown,
-                    shared_from_this()
-                )
-            );
-        }
-
-        void
-        on_shutdown([[maybe_unused]] boost::beast::error_code ec)
-        {
-            // At this point the connection is closed gracefully
+            // At this point the connection is closed gracefully, whatever the outcome
+            [[maybe_unused]] const auto [ec] = co_await m_stream.async_shutdown(boost::asio::as_tuple(boost::asio::use_awaitable));
         }
 
     private:

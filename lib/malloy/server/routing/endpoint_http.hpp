@@ -3,6 +3,7 @@
 #include "endpoint.hpp"
 #include "../http/connection_t.hpp"
 #include "../http/request_generator_t.hpp"
+#include "../../core/awaitable.hpp"
 #include "../../core/http/generator.hpp"
 #include "../../core/http/request.hpp"
 #include "../../core/http/response.hpp"
@@ -24,7 +25,7 @@ namespace malloy::server
         using response_t = std::variant<malloy::http::response<Bodies>...>;
 
         template<typename... Bodies>
-        using writer_t = std::function<void(const boost::beast::http::request_header<>&, std::variant<malloy::http::response<Bodies>...>&&, const http::connection_t&)>;
+        using writer_t = std::function<awaitable<void>(const boost::beast::http::request_header<>&, std::variant<malloy::http::response<Bodies>...>&&, const http::connection_t&)>;
 
         using handle_retr = std::optional<malloy::http::response<boost::beast::http::string_body>>;
         using req_header_t = boost::beast::http::request_header<>;
@@ -58,14 +59,17 @@ namespace malloy::server
         }
 
         /**
-         * Handle the request and return the corresponding response.
+         * Handle the request.
+         *
+         * @note The references passed to this function need to stay valid until the returned awaitable completed.
          *
          * @param req The request.
-         * @return The response for the specified request.
+         * @param conn The connection.
+         * @return The response for the specified request. Nothing if the endpoint sent the response itself.
          */
         [[nodiscard]]
         virtual
-        handle_retr
+        awaitable<handle_retr>
         handle(const req_t& req, const http::connection_t& conn) const = 0;
     };
 

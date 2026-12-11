@@ -45,7 +45,7 @@ public:
     {
     }
 
-    void
+    malloy::awaitable<void>
     websocket(const std::filesystem::path& root, const req_t& req, const std::shared_ptr<malloy::server::websocket::connection>& conn) override
     {
         conn->logger()->info(
@@ -54,10 +54,10 @@ public:
             std::string_view{req->header().target()}
         );
 
-        handle<true>(root, req, conn);
+        return m_router->template handle_request<true, Derived>(root, req, conn);
     }
 
-    void
+    malloy::awaitable<void>
     http(const std::filesystem::path& root, const req_t& req, http_conn_t conn) override
     {
         malloy::log(
@@ -68,10 +68,10 @@ public:
             std::string_view{req->header().target()}
         );
 
-        handle<false>(root, req, conn);
+        return m_router->template handle_request<false, Derived>(root, req, conn);
     }
 
-    bool
+    malloy::awaitable<bool>
     websocket_rejected_by_policy(const req_t& req, http_conn_t conn) override
     {
         return m_router->is_handled_by_policies_recursive(req->header(), conn);
@@ -79,13 +79,6 @@ public:
 
 private:
     router_t m_router;
-
-    template<bool isWebsocket>
-    void
-    handle(const std::filesystem::path& root, const req_t& req, auto conn)
-    {
-        m_router->handle_request<isWebsocket, Derived>(root, req, conn);
-    }
 };
 
 malloy::awaitable<void>
@@ -131,7 +124,7 @@ malloy::server::http::detect_and_run(
             std::make_shared<router_adaptor<connection_tls>>(router)
         );
         conn->cfg = cfg;
-        conn->run();
+        co_await conn->run();
 
         co_return;
     }
@@ -152,5 +145,5 @@ malloy::server::http::detect_and_run(
         std::make_shared<router_adaptor<connection_plain>>(router)
     );
     conn->cfg = cfg;
-    conn->run();
+    co_await conn->run();
 }

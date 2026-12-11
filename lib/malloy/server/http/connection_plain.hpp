@@ -58,29 +58,21 @@ namespace malloy::server::http
             return std::move(m_stream);
         }
 
-        /**
-         * Start the asynchronous operation
-         */
-        void
-        run()
+        // Called by the base class
+        [[nodiscard]]
+        awaitable<malloy::error_code>
+        hook_start()
         {
-            // We need to be executing within a strand to perform async operations
-            // on the I/O objects in this session. Although not strictly necessary
-            // for single-threaded contexts, this example code is written to be
-            // thread-safe by default.
-            boost::asio::dispatch(m_stream.get_executor(),
-                boost::beast::bind_front_handler(
-                    &connection_plain::do_read,
-                    shared_from_this()
-                )
-            );
+            co_return malloy::error_code{ };
         }
 
         /**
          * Close the connection.
          */
-        void
-        do_close()
+        // Called by the base class
+        [[nodiscard]]
+        awaitable<void>
+        hook_close()
         {
             // Send a TCP shutdown
             boost::beast::error_code ec;
@@ -89,9 +81,18 @@ namespace malloy::server::http
             // Lingering close: Keep reading (and discarding) until the client closes its side or the timeout expires.
             // Closing the socket while the client is still sending (eg. a request body nobody read) makes the TCP stack
             // reset the connection. Some clients (notably on Windows) then discard the response they already received.
-            m_linger_buffer.resize(linger_buffer_size);
+            std::vector<char> buffer(linger_buffer_size);
             m_stream.expires_after(linger_timeout);
-            do_linger();
+            while (true) {
+                const auto [read_ec, bytes_transferred] = co_await m_stream.async_read_some(
+                    boost::asio::buffer(buffer),
+                    boost::asio::as_tuple(boost::asio::use_awaitable)
+                );
+
+                // EOF, timeout or another error: We're done, the socket gets closed once the last reference is gone
+                if (read_ec)
+                    break;
+            }
         }
 
     private:
@@ -99,22 +100,6 @@ namespace malloy::server::http
         static constexpr std::chrono::seconds linger_timeout{ 5 };
 
         malloy::tcp::stream<> m_stream;
-        std::vector<char> m_linger_buffer;
-
-        void
-        do_linger()
-        {
-            m_stream.async_read_some(
-                boost::asio::buffer(m_linger_buffer),
-                [self = shared_from_this()](const boost::beast::error_code ec, [[maybe_unused]] const std::size_t bytes_transferred) {
-                    // EOF, timeout or another error: We're done, the socket gets closed once the last reference is gone
-                    if (ec)
-                        return;
-
-                    self->do_linger();
-                }
-            );
-        }
     };
 
 }
