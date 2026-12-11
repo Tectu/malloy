@@ -188,12 +188,9 @@ namespace malloy::client
 #if MALLOY_FEATURE_TLS
             if (req->use_tls())
                 co_return co_await make_http_connection<true>(std::move(*req), std::move(filter));
-            else
 #endif
-                co_return co_await make_http_connection<false>(std::move(*req), std::move(filter));
 
-            // We should never end up here
-            std::unreachable();
+            co_return co_await make_http_connection<false>(std::move(*req), std::move(filter));
         }
 
         /**
