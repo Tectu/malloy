@@ -383,4 +383,32 @@ TEST_SUITE("server - requests")
         CHECK(resp.starts_with("HTTP/1.1 200"));
         CHECK_NE(resp.find("Connection: close\r\n"), std::string::npos);
     }
+
+    TEST_CASE("connection is not reset while client is still sending")
+    {
+        constexpr std::uint16_t port = 55145;
+
+        auto ctx = make_ctx(port);
+        auto session = start(std::move(ctx));
+
+        boost::asio::io_context ioc;
+        boost::asio::ip::tcp::socket socket{ ioc };
+        socket.connect({ boost::asio::ip::make_address(addr), port });
+        boost::asio::write(socket, boost::asio::buffer(std::string_view{ "POST /unknown HTTP/1.1\r\nHost: x\r\nContent-Length: 20\r\n\r\n" }));
+
+        // The server responds and closes the connection without reading the body
+        std::string resp;
+        boost::system::error_code ec;
+        boost::asio::read(socket, boost::asio::dynamic_buffer(resp), ec);
+        CHECK_EQ(ec, boost::asio::error::eof);
+        CHECK(resp.starts_with("HTTP/1.1 400"));
+
+        // Send the body afterwards. If the server closed its socket already, its TCP stack answers with a reset. On some
+        // platforms (eg. Windows) a reset makes the client discard any response it already received but not yet read.
+        for (int i = 0; i < 2; i++) {
+            boost::asio::write(socket, boost::asio::buffer(std::string_view{ "0123456789" }), ec);
+            CHECK_FALSE(ec);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
 }

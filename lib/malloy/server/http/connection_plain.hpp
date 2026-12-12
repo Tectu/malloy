@@ -3,6 +3,10 @@
 #include "connection.hpp"
 #include "../../core/tcp/stream.hpp"
 
+#include <chrono>
+#include <cstddef>
+#include <vector>
+
 namespace malloy::server::http
 {
 
@@ -82,11 +86,35 @@ namespace malloy::server::http
             boost::beast::error_code ec;
             m_stream.socket().shutdown(boost::asio::ip::tcp::socket::shutdown_send, ec);
 
-            // At this point the connection is closed gracefully
+            // Lingering close: Keep reading (and discarding) until the client closes its side or the timeout expires.
+            // Closing the socket while the client is still sending (eg. a request body nobody read) makes the TCP stack
+            // reset the connection. Some clients (notably on Windows) then discard the response they already received.
+            m_linger_buffer.resize(linger_buffer_size);
+            m_stream.expires_after(linger_timeout);
+            do_linger();
         }
 
     private:
+        static constexpr std::size_t linger_buffer_size = 4096;
+        static constexpr std::chrono::seconds linger_timeout{ 5 };
+
         malloy::tcp::stream<> m_stream;
+        std::vector<char> m_linger_buffer;
+
+        void
+        do_linger()
+        {
+            m_stream.async_read_some(
+                boost::asio::buffer(m_linger_buffer),
+                [self = shared_from_this()](const boost::beast::error_code ec, [[maybe_unused]] const std::size_t bytes_transferred) {
+                    // EOF, timeout or another error: We're done, the socket gets closed once the last reference is gone
+                    if (ec)
+                        return;
+
+                    self->do_linger();
+                }
+            );
+        }
     };
 
 }
