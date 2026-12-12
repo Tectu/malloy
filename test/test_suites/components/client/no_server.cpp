@@ -34,7 +34,7 @@ TEST_SUITE("client - http")
 
     TEST_CASE("server closes connection without response")
     {
-        constexpr std::uint16_t port = 55143;
+        constexpr std::uint16_t port = 25143;
 
         boost::asio::io_context ioc;
         boost::asio::ip::tcp::acceptor acceptor{ ioc, { boost::asio::ip::make_address("127.0.0.1"), port } };

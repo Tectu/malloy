@@ -13,7 +13,7 @@ TEST_SUITE("components - router")
     //       It's spinning forever - needs a bit of work.
 #if 0
     TEST_CASE("policies block unaccepted requests") {
-        constexpr auto port = 44173;
+        constexpr auto port = 24173;
         malloy::test::roundtrip(
             port,
 

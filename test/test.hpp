@@ -14,6 +14,12 @@
 #include <malloy/client/controller.hpp>
 #include <malloy/server/routing_context.hpp>
 
+/*
+ * Ports used by the tests: Keep them below 32768. Higher ports are in the ephemeral port range of Linux (32768-60999),
+ * Windows and macOS (49152-65535). A client connection of a previous test might have gotten that port as its local
+ * port, making the server fail to bind to it.
+ */
+
 namespace malloy::test
 {
     /**

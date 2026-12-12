@@ -74,7 +74,7 @@ TEST_SUITE("server - requests")
 {
     TEST_CASE("request body is never interpreted as a new request")
     {
-        constexpr std::uint16_t port = 55130;
+        constexpr std::uint16_t port = 25130;
 
         auto ctx = make_ctx(port);
         ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
@@ -97,7 +97,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("pipelined requests are all handled")
     {
-        constexpr std::uint16_t port = 55131;
+        constexpr std::uint16_t port = 25131;
 
         auto ctx = make_ctx(port);
         ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
@@ -116,7 +116,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("access policies can not be bypassed")
     {
-        constexpr std::uint16_t port = 55132;
+        constexpr std::uint16_t port = 25132;
 
         // Create some files to serve
         const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-policies";
@@ -147,7 +147,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("access policies apply to websocket upgrades")
     {
-        constexpr std::uint16_t port = 55133;
+        constexpr std::uint16_t port = 25133;
 
         bool handler_invoked = false;
 
@@ -174,7 +174,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("request body limit")
     {
-        constexpr std::uint16_t port = 55134;
+        constexpr std::uint16_t port = 25134;
 
         auto ctx = make_ctx(port, 100);
         ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
@@ -194,7 +194,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("header injection")
     {
-        constexpr std::uint16_t port = 55137;
+        constexpr std::uint16_t port = 25137;
 
         // Returns the URL decoded query string
         const auto query = [](const auto& req) {
@@ -248,7 +248,7 @@ TEST_SUITE("server - requests")
 
         SUBCASE("rejected by default")
         {
-            constexpr std::uint16_t port = 55135;
+            constexpr std::uint16_t port = 25135;
             auto session = start_server(port, false);
 
             CHECK(raw_request(port, req).empty());
@@ -256,7 +256,7 @@ TEST_SUITE("server - requests")
 
         SUBCASE("accepted if allowed")
         {
-            constexpr std::uint16_t port = 55136;
+            constexpr std::uint16_t port = 25136;
             auto session = start_server(port, true);
 
             CHECK(raw_request(port, req).starts_with("HTTP/1.1 200"));
@@ -266,7 +266,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("no body in response to HEAD request")
     {
-        constexpr std::uint16_t port = 55138;
+        constexpr std::uint16_t port = 25138;
 
         auto ctx = make_ctx(port);
         ctx.router().add(malloy::http::method::head, "/", [](auto&&) {
@@ -284,7 +284,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("file serving")
     {
-        constexpr std::uint16_t port = 55139;
+        constexpr std::uint16_t port = 25139;
 
         const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-file-serving";
         std::filesystem::remove_all(doc_root);
@@ -327,7 +327,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("sub-router matching")
     {
-        constexpr std::uint16_t port = 55140;
+        constexpr std::uint16_t port = 25140;
 
         const auto respond_with = [](std::string body) {
             return [body = std::move(body)](auto&&) {
@@ -362,7 +362,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("connection is closed if requested by client")
     {
-        constexpr std::uint16_t port = 55144;
+        constexpr std::uint16_t port = 25144;
 
         auto ctx = make_ctx(port);
         ctx.router().add(malloy::http::method::get, "/ok", [](auto&&) {
@@ -386,7 +386,7 @@ TEST_SUITE("server - requests")
 
     TEST_CASE("connection is not reset while client is still sending")
     {
-        constexpr std::uint16_t port = 55145;
+        constexpr std::uint16_t port = 25145;
 
         auto ctx = make_ctx(port);
         auto session = start(std::move(ctx));

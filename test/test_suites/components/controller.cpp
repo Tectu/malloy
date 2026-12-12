@@ -63,7 +63,7 @@ TEST_SUITE("controller - roundtrips")
     {
         co_spawn([]() -> malloy::awaitable<void> {
             constexpr auto addr = "127.0.0.1";
-            constexpr uint16_t port = 55123;
+            constexpr uint16_t port = 25123;
 
             malloy::controller::config general_cfg;
             general_cfg.logger = spdlog::default_logger();
@@ -106,7 +106,7 @@ TEST_SUITE("controller - roundtrips")
     {
         co_spawn([]() -> malloy::awaitable<void> {
             constexpr auto addr = "127.0.0.1";
-            constexpr uint16_t port = 55124;
+            constexpr uint16_t port = 25124;
 
             malloy::controller::config general_cfg;
             general_cfg.logger = spdlog::default_logger();
@@ -144,7 +144,7 @@ TEST_SUITE("controller - roundtrips")
     {
         co_spawn([]() -> malloy::awaitable<void> {
             constexpr auto addr = "127.0.0.1";
-            constexpr uint16_t port = 55125;
+            constexpr uint16_t port = 25125;
 
             malloy::controller::config general_cfg;
             general_cfg.logger = spdlog::default_logger();
@@ -187,7 +187,7 @@ TEST_SUITE("controller - roundtrips")
     {
         co_spawn([]() -> malloy::awaitable<void> {
             constexpr auto addr = "127.0.0.1";
-            constexpr uint16_t port = 55126;
+            constexpr uint16_t port = 25126;
 
             malloy::controller::config general_cfg;
             general_cfg.logger = spdlog::default_logger();

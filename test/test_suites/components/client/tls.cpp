@@ -80,7 +80,7 @@ TEST_SUITE("client - https")
 
     TEST_CASE("TLS versions")
     {
-        constexpr std::uint16_t port = 55141;
+        constexpr std::uint16_t port = 25141;
 
         int version = 0;
         SUBCASE("TLS 1.2") { version = TLS1_2_VERSION; }
@@ -112,7 +112,7 @@ TEST_SUITE("client - https")
 
     TEST_CASE("handshake error is reported")
     {
-        constexpr std::uint16_t port = 55142;
+        constexpr std::uint16_t port = 25142;
 
         tls_server server{ port, TLS1_2_VERSION };
 
