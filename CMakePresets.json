@@ -1,0 +1,118 @@
+{
+    "version": 4,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 23,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/cmake-build-${presetName}",
+            "cacheVariables": {
+                "MALLOY_BUILD_EXAMPLES": "ON",
+                "MALLOY_BUILD_TESTS": "ON",
+                "MALLOY_FEATURE_CLIENT": "ON",
+                "MALLOY_FEATURE_SERVER": "ON",
+                "MALLOY_FEATURE_HTML": "ON",
+                "MALLOY_FEATURE_TLS": "OFF"
+            }
+        },
+        {
+            "name": "tls",
+            "hidden": true,
+            "cacheVariables": {
+                "MALLOY_FEATURE_TLS": "ON"
+            }
+        },
+        {
+            "name": "non-windows",
+            "hidden": true,
+            "condition": {
+                "type": "notEquals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "debug",
+            "displayName": "Debug",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "release",
+            "displayName": "Release",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "debug-tls",
+            "displayName": "Debug (TLS)",
+            "inherits": [ "tls", "debug" ]
+        },
+        {
+            "name": "release-tls",
+            "displayName": "Release (TLS)",
+            "inherits": [ "tls", "release" ]
+        },
+        {
+            "name": "asan",
+            "displayName": "Debug (TLS) with AddressSanitizer",
+            "inherits": [ "non-windows", "debug-tls" ],
+            "cacheVariables": {
+                "MALLOY_BUILD_EXAMPLES": "OFF",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer -g",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address",
+                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address"
+            }
+        },
+        {
+            "name": "tsan",
+            "displayName": "Debug (TLS) with ThreadSanitizer",
+            "inherits": [ "non-windows", "debug-tls" ],
+            "cacheVariables": {
+                "MALLOY_BUILD_EXAMPLES": "OFF",
+                "CMAKE_CXX_FLAGS": "-fsanitize=thread -g",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
+            }
+        }
+    ],
+    "buildPresets": [
+        { "name": "debug",       "configurePreset": "debug" },
+        { "name": "release",     "configurePreset": "release" },
+        { "name": "debug-tls",   "configurePreset": "debug-tls" },
+        { "name": "release-tls", "configurePreset": "release-tls" },
+        { "name": "asan",        "configurePreset": "asan" },
+        { "name": "tsan",        "configurePreset": "tsan" }
+    ],
+    "testPresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        { "name": "debug",       "inherits": "base", "configurePreset": "debug" },
+        { "name": "release",     "inherits": "base", "configurePreset": "release" },
+        { "name": "debug-tls",   "inherits": "base", "configurePreset": "debug-tls" },
+        { "name": "release-tls", "inherits": "base", "configurePreset": "release-tls" },
+        {
+            "name": "asan",
+            "inherits": "base",
+            "configurePreset": "asan",
+            "environment": {
+                "ASAN_OPTIONS": "halt_on_error=0:detect_stack_use_after_return=1"
+            }
+        },
+        { "name": "tsan",        "inherits": "base", "configurePreset": "tsan" }
+    ]
+}
