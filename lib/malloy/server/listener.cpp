@@ -46,6 +46,7 @@ listener::listener(
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
     if (ec) {
         m_logger->critical("listener::listener(): could not set option to allow address reuse: {}", ec.message());
+        m_acceptor.close(ec);
         return;
     }
 
@@ -53,6 +54,7 @@ listener::listener(
     m_acceptor.bind(endpoint, ec);
     if (ec) {
         m_logger->critical("could not bind to end-point: {}", ec.message());
+        m_acceptor.close(ec);
         return;
     }
 
@@ -60,6 +62,7 @@ listener::listener(
     m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
     if (ec) {
         m_logger->critical("could not start listening: {}", ec.message());
+        m_acceptor.close(ec);
         return;
     }
 }
@@ -69,6 +72,12 @@ void
 listener::run()
 {
     m_logger->trace("listener::run()");
+
+    // Setting up the acceptor failed (the constructor logged why). Don't spin on accept errors.
+    if (!m_acceptor.is_open()) {
+        m_logger->critical("listener::run(): acceptor is not open, not accepting any connections.");
+        return;
+    }
 
     // ToDo: This can most likely be replaced to a call to this->do_accept()
 
