@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        boost_version: [1.86.0, 1.87.0, 1.88.0]
+        boost_version: [1.88.0, 1.89.0, 1.90.0, 1.91.0, 1.92.0]
         shared: [ON, OFF]
         toolchain:
           [
