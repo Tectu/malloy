@@ -76,8 +76,8 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
 
     // Don't serve hidden files & directories (eg. ".git" or ".env"). The only exception is ".well-known" (RFC 8615).
     for (const auto& segment : std::filesystem::path{ rel_path }) {
-        const auto& str = segment.native();
-        if (str.starts_with('.') && str != ".well-known")
+        const auto str = segment.u8string();    // native() is a wstring on Windows
+        if (str.starts_with(u8'.') && str != u8".well-known")
             return not_found(rel_path);
     }
 
