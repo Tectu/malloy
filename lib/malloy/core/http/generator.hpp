@@ -20,15 +20,17 @@ namespace malloy::http
      */
     class generator
     {
+    public:
         /**
          * A file response can either have an underlying file body or an underlying string body.
          *
          * - A file body allows sending a file from the file system as a response without loading it completely into memory.
          * - A string body can be used to serve a file with contents from memory.
+         *
+         * @note A route handler which is a coroutine needs to name this type: `malloy::awaitable<generator::file_response>`.
          */
         using file_response = std::variant<response<boost::beast::http::file_body>, response<boost::beast::http::string_body>>;
 
-    public:
         /**
          * Default constructor.
          */

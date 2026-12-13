@@ -321,7 +321,7 @@ namespace malloy::server
          * @tparam ExtraInfo a type that satisfies request_filter. Used to provide additional customisation of request handling. 
          *  Must satisfy request_filter @ref route_concepts
          * @tparam Func invoked on a request to the specified target with the specified method. 
-         *  Must satisfy route_handler @ref route_concepts
+         *  Must satisfy route_handler @ref route_concepts. May be a coroutine (returning a malloy::awaitable).
          * @param method The HTTP method.
          * @param target The resource path (regex).
          * @param handler The handler to generate the response.
@@ -706,9 +706,13 @@ namespace malloy::server
             }
         }
 
+        /**
+         * @tparam UsesCaptures Whether the handler takes the regex capture groups as second parameter.
+         * @tparam Result What the handler returns: A response, a variant of responses or an awaitable of either.
+         */
         template<
             bool UsesCaptures,
-            typename Body,
+            typename Result,
             concepts::request_filter ExtraInfo,
             typename Func>
         bool
@@ -729,16 +733,25 @@ namespace malloy::server
                 return false;
             }
 
+            using Body = malloy::unwrap_awaitable_t<Result>;
+            constexpr bool is_coroutine = malloy::concepts::is_awaitable<Result>;
             constexpr bool wrapped = malloy::concepts::is_variant<Body>;
             using bodies_t = std::conditional_t<wrapped, Body, std::variant<Body>>;
 
             // Build endpoint
-            auto ep = std::make_unique<endpoint_http_regex<bodies_t, std::decay_t<ExtraInfo>, UsesCaptures>>();
+            auto ep = std::make_unique<endpoint_http_regex<bodies_t, std::decay_t<ExtraInfo>, UsesCaptures, is_coroutine>>();
             ep->resource_base = std::move(regex);
             ep->method = method;
             ep->filter = std::forward<ExtraInfo>(extra);
             if constexpr (wrapped) {
                 ep->handler = std::move(handler);
+            }
+            else if constexpr (is_coroutine) {
+                // Note: The endpoint owns this closure (and with it the handler) for as long as the coroutine runs.
+                ep->handler =
+                    [w = std::forward<Func>(handler)](auto&&... args) -> awaitable<bodies_t> {
+                        co_return bodies_t{ co_await w(std::forward<decltype(args)>(args)...) };
+                    };
             }
             else {
                 ep->handler =

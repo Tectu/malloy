@@ -47,6 +47,15 @@ TEST_SUITE("components - router")
         SUBCASE("Adding a handler with a request and capture results compiles") {
             r.add(method::get, "", [](const auto&, const auto&){ return generator::ok(); });
         }
+        SUBCASE("Adding a coroutine handler with only a request compiles") {
+            r.add(method::get, "", [](const auto&) -> malloy::awaitable<response<>> { co_return generator::ok(); });
+        }
+        SUBCASE("Adding a coroutine handler with a request and capture results compiles") {
+            r.add(method::get, "", [](const auto&, const std::vector<std::string>&) -> malloy::awaitable<response<>> { co_return generator::ok(); });
+        }
+        SUBCASE("Adding a coroutine handler returning a variant of responses compiles") {
+            r.add(method::get, "", [](const auto& req) -> malloy::awaitable<generator::file_response> { co_return generator::file(req, "."); });
+        }
     }
 
     TEST_CASE("add [redirect]")

@@ -6,9 +6,12 @@
 #include "../../core/http/response.hpp"
 #include "../../core/type_traits.hpp"
 
-#include <functional>
-#include <regex>
 #include <cassert>
+#include <functional>
+#include <optional>
+#include <regex>
+#include <string>
+#include <vector>
 
 namespace malloy::server
 {
@@ -20,7 +23,15 @@ namespace malloy::server
         matches_resource(const boost::beast::http::request_header<>& req) const = 0;
     };
 
-    template<typename Response, concepts::request_filter Handler, bool WantsCapture>
+    /**
+     * An HTTP endpoint matching the resource with a regex.
+     *
+     * @tparam Response The response type (a variant of responses).
+     * @tparam Handler The request filter.
+     * @tparam WantsCapture Whether the handler takes the capture groups of the regex as second parameter.
+     * @tparam Awaitable Whether the handler returns `awaitable<Response>` instead of `Response`.
+     */
+    template<typename Response, concepts::request_filter Handler, bool WantsCapture, bool Awaitable = false>
     class endpoint_http_regex :
         public endpoint_http, public resource_matcher
     {
@@ -28,11 +39,13 @@ namespace malloy::server
         template<typename Derived>
         using req_gen_t = std::shared_ptr<typename http::connection<Derived>::request_generator>;
 
+        using handler_result_t = std::conditional_t<Awaitable, awaitable<Response>, Response>;
+
         template<typename Req>
         using handler_t = std::conditional_t<
             WantsCapture,
-            std::function<Response(const Req&, const std::vector<std::string>&)>,
-            std::function<Response(const Req&)>
+            std::function<handler_result_t(const Req&, const std::vector<std::string>&)>,
+            std::function<handler_result_t(const Req&)>
         >;
 
 
@@ -84,6 +97,9 @@ namespace malloy::server
         awaitable<void>
         handle_req(const auto& req, const http::connection_t& conn) const
         {
+            // Note: The request and the capture groups are passed to the handler by reference. A handler which is a
+            //       coroutine relies on them staying alive until it completed.
+            std::optional<Response> resp;
             if constexpr (WantsCapture) {
                 std::smatch url_matches;
                 std::string url{ req.target() };
@@ -98,13 +114,19 @@ namespace malloy::server
                 // Note: match_results[0] is the input string
                 const std::vector<std::string> matches(url_matches.begin() + 1, url_matches.end());
 
-                auto resp = handler(req, matches);
-                co_await writer(req, std::move(resp), conn);
+                if constexpr (Awaitable)
+                    resp.emplace(co_await handler(req, matches));
+                else
+                    resp.emplace(handler(req, matches));
             }
             else {
-                auto resp = handler(req);
-                co_await writer(req, std::move(resp), conn);
+                if constexpr (Awaitable)
+                    resp.emplace(co_await handler(req));
+                else
+                    resp.emplace(handler(req));
             }
+
+            co_await writer(req, std::move(*resp), conn);
         }
 
         [[nodiscard]]

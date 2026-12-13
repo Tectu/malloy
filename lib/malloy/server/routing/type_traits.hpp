@@ -3,6 +3,7 @@
 #include <concepts> 
 #include <variant>
 
+#include "../../core/awaitable.hpp"
 #include "../../core/type_traits.hpp"
 
 namespace malloy::server::concepts
@@ -14,11 +15,14 @@ namespace malloy::server::concepts
             malloy::concepts::is_container_of<T, malloy::http::response, std::variant> ||
             malloy::concepts::is<T, malloy::http::response>;
 
+        template<typename T>
+        concept route_handler_result = route_handler_retr<malloy::unwrap_awaitable_t<T>>;
+
         template<typename Func, typename... Args>
         concept route_handler_helper =
             std::invocable<Func, Args...> &&
             requires(Func f, Args... args) {
-                { std::invoke(f, args...) } -> route_handler_retr;
+                { std::invoke(f, args...) } -> route_handler_result;
         };
     }
 
@@ -54,6 +58,13 @@ namespace malloy::server::concepts
  * 
  * @par If the capture group parameter is omitted the matches will not be
  * extracted from the input regex.
+ *
+ * @par The handler returns either a malloy::http::response<T>, a std::variant of
+ * such responses or a malloy::awaitable of one of these. The latter makes the
+ * handler a coroutine: It may `co_await` other asynchronous operations before it
+ * `co_return`s the response. The request (and the capture results) passed to the
+ * handler stay valid until the coroutine completed. The coroutine is resumed
+ * within the strand of the connection. No timeout applies while it is suspended.
  *
  * @section request_filter 
  * @par A filter type for processing requests before they are passed onto the

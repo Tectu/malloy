@@ -8,6 +8,9 @@
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
@@ -17,8 +20,11 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
+#include <vector>
 
 namespace ms = malloy::server;
 
@@ -73,6 +79,28 @@ namespace
     const auto deny_policy = [](const auto&) -> std::optional<malloy::http::response<>> {
         return malloy::http::response<>{ malloy::http::status::unauthorized };
     };
+
+    /**
+     * Suspends the calling coroutine.
+     */
+    malloy::awaitable<void>
+    sleep_for(const std::chrono::milliseconds duration)
+    {
+        boost::asio::steady_timer timer{ co_await boost::asio::this_coro::executor, duration };
+        co_await timer.async_wait(boost::asio::use_awaitable);
+    }
+
+    /**
+     * A response with a body.
+     */
+    malloy::http::response<>
+    make_response(std::string body)
+    {
+        malloy::http::response<> resp{ malloy::http::status::ok };
+        resp.body() = std::move(body);
+
+        return resp;
+    }
 }
 
 TEST_SUITE("server - requests")
@@ -517,6 +545,122 @@ TEST_SUITE("server - requests")
         CHECK(get("/api/x").ends_with("\r\n\r\napi"));
         CHECK(get("/api/v2/x").ends_with("\r\n\r\napi-v2"));
         CHECK(get("/apix").ends_with("\r\n\r\nmain"));
+    }
+
+    TEST_CASE("route handlers can be coroutines")
+    {
+        constexpr std::uint16_t port = 25151;
+
+        using namespace std::chrono_literals;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) -> malloy::awaitable<malloy::http::response<>> {
+            co_await sleep_for(20ms);
+
+            // The request needs to be still alive after resuming
+            co_return make_response(req.body());
+        });
+        ctx.router().add(malloy::http::method::get, "/captures/(\\w+)/(\\d+)", [](const auto&, const std::vector<std::string>& captures) -> malloy::awaitable<malloy::http::response<>> {
+            co_await sleep_for(20ms);
+
+            // The captures need to be still alive after resuming
+            co_return make_response(captures.at(0) + "-" + captures.at(1));
+        });
+        ctx.router().add(malloy::http::method::get, "/variant", [](const auto&) -> malloy::awaitable<std::variant<malloy::http::response<>, malloy::http::response<boost::beast::http::empty_body>>> {
+            co_await sleep_for(20ms);
+
+            co_return make_response("variant");
+        });
+        ctx.router().add(malloy::http::method::get, "/immediate", [](const auto&) -> malloy::awaitable<malloy::http::response<>> {
+            co_return make_response("immediate");
+        });
+        ctx.router().add(malloy::http::method::get, "/throw", [](const auto&) -> malloy::awaitable<malloy::http::response<>> {
+            co_await sleep_for(20ms);
+
+            throw std::runtime_error{ "oops" };
+        });
+        ctx.router().add(malloy::http::method::get, "/delay/(\\d+)", [](const auto&, const std::vector<std::string>& captures) -> malloy::awaitable<malloy::http::response<>> {
+            co_await sleep_for(std::chrono::milliseconds{ std::stoi(captures.at(0)) });
+
+            co_return make_response("delayed-" + captures.at(0));
+        });
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("request is valid after suspending")
+        {
+            const std::string body(1000, 'b');
+            const auto resp = raw_request(port, "POST /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("\r\n\r\n" + body));
+        }
+
+        SUBCASE("captures are valid after suspending")
+        {
+            const auto resp = get("/captures/foo/42");
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("\r\n\r\nfoo-42"));
+        }
+
+        SUBCASE("variant of responses")
+        {
+            CHECK(get("/variant").ends_with("\r\n\r\nvariant"));
+        }
+
+        SUBCASE("without suspending")
+        {
+            CHECK(get("/immediate").ends_with("\r\n\r\nimmediate"));
+        }
+
+        SUBCASE("exception after suspending")
+        {
+            CHECK(get("/throw").starts_with("HTTP/1.1 500"));
+
+            // The server must have survived this
+            CHECK(get("/immediate").starts_with("HTTP/1.1 200"));
+        }
+
+        SUBCASE("pipelined requests are answered in order")
+        {
+            // The first request takes the longest
+            const auto resp = raw_request(
+                port,
+                "GET /delay/150 HTTP/1.1\r\nHost: x\r\n\r\n"
+                "GET /delay/1 HTTP/1.1\r\nHost: x\r\n\r\n"
+                "GET /immediate HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            );
+            REQUIRE_EQ(count_responses(resp), 3);
+
+            const auto pos1 = resp.find("delayed-150");
+            const auto pos2 = resp.find("delayed-1HTTP");
+            const auto pos3 = resp.find("immediate");
+            REQUIRE_NE(pos1, std::string::npos);
+            REQUIRE_NE(pos2, std::string::npos);
+            REQUIRE_NE(pos3, std::string::npos);
+            CHECK_LT(pos1, pos2);
+            CHECK_LT(pos2, pos3);
+        }
+
+        SUBCASE("connections are handled concurrently")
+        {
+            // A suspended handler must not keep other connections waiting (the server uses a single I/O thread here)
+            std::string resp_slow;
+            std::jthread slow{ [&] { resp_slow = get("/delay/300"); } };
+            std::this_thread::sleep_for(50ms);
+
+            const auto begin = std::chrono::steady_clock::now();
+            const auto resp_fast = get("/immediate");
+            const auto duration = std::chrono::steady_clock::now() - begin;
+
+            CHECK(resp_fast.ends_with("\r\n\r\nimmediate"));
+            CHECK_LT(duration, 200ms);
+
+            slow.join();
+            CHECK(resp_slow.ends_with("\r\n\r\ndelayed-300"));
+        }
     }
 
     TEST_CASE("connection is closed if requested by client")
