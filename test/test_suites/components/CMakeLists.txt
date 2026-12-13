@@ -5,6 +5,7 @@ target_sources(
     ${TARGET}
     PRIVATE
         action_queue.cpp
+        async_mutex.cpp
         auth_basic.cpp
         http_generator.cpp
         http_sessions_manager.cpp
