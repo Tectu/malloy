@@ -115,6 +115,11 @@ TEST_SUITE("components - router")
             CHECK_NOTHROW(r.add_policy("/secret/.*", policy));
         }
 
+        SUBCASE("coroutine")
+        {
+            CHECK_NOTHROW(r.add_policy("/secret/.*", [](const auto&) -> malloy::awaitable<std::optional<response<>>> { co_return std::nullopt; }));
+        }
+
         SUBCASE("invalid regex")
         {
             CHECK_THROWS_AS(r.add_policy("/secret/(", policy), std::regex_error);

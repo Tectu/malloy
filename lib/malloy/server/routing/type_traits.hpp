@@ -42,9 +42,15 @@ namespace malloy::server::concepts
         { f.setup_body(h, v) };
     };
 
+    namespace detail
+    {
+        template<typename T>
+        concept request_validator_result = malloy::concepts::is_container_of<malloy::unwrap_awaitable_t<T>, malloy::http::response, std::optional>;
+    }
+
     template<typename P>
     concept request_validator = requires(P p, const boost::beast::http::request_header<>& h) {
-        { std::invoke(p, h) } -> malloy::concepts::is_container_of<malloy::http::response, std::optional>;
+        { std::invoke(p, h) } -> detail::request_validator_result;
     };
 
 } // namespace malloy::server::concepts
@@ -71,6 +77,15 @@ namespace malloy::server::concepts
  * handler. Must satisfy std::move_constructible and the expression:
  * `f.setup_body(h, v)` must be valid, where f is `const F&`, `F` is the filter
  * type, h is `const F::request_type::header_type&` and v is `F::request_type::body_type::value_type&`.
+ *
+ * @section request_validator
+ * @par An access policy for router::add_policy. The expression `p(h)` must be
+ * valid, where `p` is the policy and `h` is `const malloy::http::request_header<>&`.
+ * It returns a `std::optional<malloy::http::response<T>>`: Nothing to let the
+ * request pass or the response to reject it with.
+ *
+ * @par A policy may be a coroutine returning a malloy::awaitable of that optional.
+ * The request header stays valid until the coroutine completed.
  *
  * @section websocket_handler 
  * @par A callback type for router::add_websocket. The expression `f(h, c)` must

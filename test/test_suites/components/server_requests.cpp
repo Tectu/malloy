@@ -205,6 +205,72 @@ TEST_SUITE("server - requests")
         CHECK_FALSE(handler_invoked);
     }
 
+    TEST_CASE("access policies can be coroutines")
+    {
+        constexpr std::uint16_t port = 25152;
+
+        using namespace std::chrono_literals;
+
+        bool handler_invoked = false;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_policy("/denied.*", [](const auto&) -> malloy::awaitable<std::optional<malloy::http::response<>>> {
+            co_await sleep_for(20ms);
+
+            co_return malloy::http::response<>{ malloy::http::status::unauthorized };
+        });
+        ctx.router().add_policy("/allowed", [](const auto& header) -> malloy::awaitable<std::optional<malloy::http::response<>>> {
+            co_await sleep_for(20ms);
+
+            // The header needs to be still alive after resuming
+            if (header.target() != "/allowed")
+                co_return malloy::http::response<>{ malloy::http::status::internal_server_error };
+
+            co_return std::nullopt;
+        });
+        ctx.router().add(malloy::http::method::get, "/(denied|allowed)", [](const auto&) {
+            return make_response("handler");
+        });
+        ctx.router().add_websocket("/denied-ws", [&](const auto&, const auto&) {
+            handler_invoked = true;
+        });
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("rejecting a request")
+        {
+            const auto resp = get("/denied");
+            CHECK(resp.starts_with("HTTP/1.1 401"));
+            CHECK_EQ(resp.find("handler"), std::string::npos);
+        }
+
+        SUBCASE("letting a request pass")
+        {
+            const auto resp = get("/allowed");
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("\r\n\r\nhandler"));
+        }
+
+        SUBCASE("rejecting a websocket upgrade")
+        {
+            const auto resp = raw_request(
+                port,
+                "GET /denied-ws HTTP/1.1\r\n"
+                "Host: x\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n"
+                "\r\n"
+            );
+            CHECK(resp.starts_with("HTTP/1.1 401"));
+            CHECK_FALSE(handler_invoked);
+        }
+    }
+
     TEST_CASE("request body limit")
     {
         constexpr std::uint16_t port = 25134;

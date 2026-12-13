@@ -178,7 +178,15 @@ namespace malloy::server
             awaitable<bool>
             process(const boost::beast::http::request_header<>& h, const http::connection_t& conn) override
             {
-                auto maybe_resp = std::invoke(m_validator, h);
+                using result_t = std::invoke_result_t<V&, const boost::beast::http::request_header<>&>;
+
+                // The policy might be a coroutine
+                malloy::unwrap_awaitable_t<result_t> maybe_resp;
+                if constexpr (malloy::concepts::is_awaitable<result_t>)
+                    maybe_resp = co_await std::invoke(m_validator, h);
+                else
+                    maybe_resp = std::invoke(m_validator, h);
+
                 if (!maybe_resp)
                     co_return false;
 
@@ -435,6 +443,7 @@ namespace malloy::server
          * Add an access policy for a specific resource.
          *
          * A policy allow restricting access to any resource registered on this router.
+         * It may be a coroutine (returning a malloy::awaitable), see request_validator @ref route_concepts.
          *
          * @param resource The resource path (regex).
          * @param policy The policy.
