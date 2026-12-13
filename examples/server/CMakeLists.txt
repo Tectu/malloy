@@ -1,4 +1,5 @@
 add_subdirectory(basic)
+add_subdirectory(coroutines)
 add_subdirectory(custom_request_filter)
 add_subdirectory(routing)
 add_subdirectory(session)

@@ -42,6 +42,7 @@ The following list provides an overview of the currently implemented features. S
       - Simple handlers (useful for building REST APIs)
         - Target matching via regex
         - Capturing groups via regex
+        - Coroutines (handlers and access policies can `co_await`)
       - Sub-routers (nested/chained routers)
       - Redirections
       - File serving locations
@@ -110,6 +111,14 @@ int main()
             response res{status::ok};
             res.body() = "<html><body><h1>Hello World!</h1><p>some content...</p></body></html>";
             return res;
+        });
+
+        // A route handler can be a coroutine
+        router.add(method::get, "/slow", [](const auto& req) -> malloy::awaitable<response<>> {
+            boost::asio::steady_timer timer{ co_await boost::asio::this_coro::executor, std::chrono::seconds{ 1 } };
+            co_await timer.async_wait(boost::asio::use_awaitable);
+
+            co_return generator::ok();
         });
 
         // Add a route to an existing file
