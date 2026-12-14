@@ -20,7 +20,9 @@
     #include <boost/beast/ssl.hpp>
 #endif
 
+#include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/use_future.hpp>
@@ -28,6 +30,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 
 namespace boost::asio::ssl
 {
@@ -246,15 +249,11 @@ namespace malloy::client
          *
          * @sa ws_connect()
          */
-        void
-        wss_connect(
-            const std::string& host,
-            std::uint16_t port,
-            const std::string& resource,
-            std::invocable<malloy::error_code, std::shared_ptr<websocket::connection>> auto&& handler
-        )
+        [[nodiscard]]
+        awaitable< std::expected<std::shared_ptr<websocket::connection>, malloy::error_code> >
+        wss_connect(std::string host, const std::uint16_t port, std::string resource)
         {
-            make_ws_connection<true>(host, port, resource, std::forward<decltype(handler)>(handler));
+            return make_ws_connection<true>(std::move(host), port, std::move(resource));
         }
 
         /**
@@ -285,65 +284,46 @@ namespace malloy::client
         /**
          * Create a websocket connection.
          *
+         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
+         *
          * @param host The host.
          * @param port The port.
          * @param resource The suburl to connect to (e.g. `/api/websocket`)
-         * @param handler Callback invoked when the connection is established
-         * (successfully or otherwise). Must satisfy `f(e, c)`, where:
-         * - `f` is the callback
-         * - `e` is `malloy::error_code` 
-         * - `c` is `std::shared_ptr<websocket::connection>`
-         * @warning If the error code passed to `handler` is truthy (an error) the
-         * connection will be `nullptr`
+         * @return The connection or the error.
          *
          * @sa wss_connect()
          */
-        void
-        ws_connect(
-            const std::string& host,
-            std::uint16_t port,
-            const std::string& resource,
-            std::invocable<malloy::error_code, std::shared_ptr<websocket::connection>> auto&& handler
-        )
+        [[nodiscard]]
+        awaitable< std::expected<std::shared_ptr<websocket::connection>, malloy::error_code> >
+        ws_connect(std::string host, const std::uint16_t port, std::string resource)
         {
-            make_ws_connection<false>(host, port, resource, std::forward<decltype(handler)>(handler));
+            return make_ws_connection<false>(std::move(host), port, std::move(resource));
         }
 
         /**
          * Create a websocket connection.
          *
          * @detail This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (ws:// vs. wss://).
+         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
          *
          * @param url The URL.
-         * @param handler Callback invoked when the connection is established
-         * (successfully or otherwise). Must satisfy `f(e, c)`, where:
-         * - `f` is the callback
-         * - `e` is `malloy::error_code`
-         * - `c` is `std::shared_ptr<websocket::connection>`
-         *
-         * @warning If the error code passed to `handler` is truthy (an error) the
-         * connection will be `nullptr`
+         * @return The connection or the error.
          */
-        void
-        ws_connect(
-            const std::string_view url,
-            std::invocable<malloy::error_code, std::shared_ptr<websocket::connection>> auto&& handler
-        )
+        [[nodiscard]]
+        awaitable< std::expected<std::shared_ptr<websocket::connection>, malloy::error_code> >
+        ws_connect(const std::string_view url)
         {
             // Build endpoint
             auto ep = malloy::websocket::build_endpoint(url);
-            if (!ep) {
-                malloy::error_code ec(0, boost::beast::generic_category());
-                std::invoke(std::forward<decltype(handler)>(handler), ec, std::shared_ptr<websocket::connection>{nullptr});
-                return;
-            }
+            if (!ep)
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
 
 #if MALLOY_FEATURE_TLS
             if (ep->use_tls)
-                make_ws_connection<true>(ep->host, ep->port, ep->target, std::forward<decltype(handler)>(handler));
-            else
+                co_return co_await make_ws_connection<true>(std::move(ep->host), ep->port, std::move(ep->target));
 #endif
-                make_ws_connection<false>(ep->host, ep->port, ep->target, std::forward<decltype(handler)>(handler));
+
+            co_return co_await make_ws_connection<false>(std::move(ep->host), ep->port, std::move(ep->target));
         }
 
     private:
@@ -481,62 +461,54 @@ namespace malloy::client
         }
 #endif
 
+        /**
+         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
+         *
+         * @return The connection or the error.
+         */
         template<bool UseTLS>
-        void
-        make_ws_connection(
-            const std::string& host,
-            std::uint16_t port,
-            const std::string& resource,
-            std::invocable<malloy::error_code, std::shared_ptr<websocket::connection>> auto&& handler
-        )
+        [[nodiscard]]
+        awaitable< std::expected<std::shared_ptr<websocket::connection>, malloy::error_code> >
+        make_ws_connection(std::string host, const std::uint16_t port, std::string resource)
         {
             // Check TLS context
             if constexpr (UseTLS) {
-                if (auto ec = tls_context_valid(); !ec) {
-                    std::invoke(std::forward<decltype(handler)>(handler), ec.error(), std::shared_ptr<websocket::connection>{nullptr});
-                    return;
-                }
+                if (auto ec = tls_context_valid(); !ec)
+                    co_return std::unexpected(ec.error());
             }
 
-            // Create connection
-            auto resolver = std::make_shared<boost::asio::ip::tcp::resolver>(boost::asio::make_strand(*m_ioc));
-            resolver->async_resolve(
+            // Look up the domain name
+            boost::asio::ip::tcp::resolver resolver{ boost::asio::make_strand(*m_ioc) };
+            const auto [ec_resolve, results] = co_await resolver.async_resolve(
                 host,
                 std::to_string(port),
-                [this, resolver, done = std::forward<decltype(handler)>(handler), resource, host](auto ec, auto results) mutable {
-                    if (ec)
-                        std::invoke(std::forward<decltype(done)>(done), ec, std::shared_ptr<websocket::connection>{nullptr});
-                    else {
-                        // Create stream
-                        auto stream = [this, &host]() -> std::expected<malloy::websocket::stream, malloy::error_code> {
-#if MALLOY_FEATURE_TLS
-                            if constexpr (UseTLS) {
-                                boost::beast::ssl_stream<malloy::tcp::stream<>> s{ malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}, *m_tls_ctx };
-                                if (auto ec = set_tls_hostname(s.native_handle(), host); ec)
-                                    return std::unexpected(ec);
-
-                                return malloy::websocket::stream{ std::move(s) };
-                            }
-                            else
-#endif
-                                return malloy::websocket::stream{malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}};
-                        }();
-                        if (!stream) {
-                            std::invoke(std::forward<decltype(done)>(done), stream.error(), std::shared_ptr<websocket::connection>{nullptr});
-                            return;
-                        }
-
-                        auto conn = websocket::connection::make(m_cfg.logger->clone("connection"), std::move(*stream), m_cfg.user_agent);
-
-                        conn->connect(results, resource, [conn, done = std::forward<decltype(done)>(done)](auto ec) mutable {
-                            if (ec)
-                                std::invoke(std::forward<decltype(handler)>(done), ec, std::shared_ptr<websocket::connection>{nullptr});
-                            else
-                                std::invoke(std::forward<decltype(handler)>(done), ec, conn);
-                        });
-                    }
-                }
+                boost::asio::as_tuple(boost::asio::use_awaitable)
             );
+            if (ec_resolve)
+                co_return std::unexpected(ec_resolve);
+
+            // Create stream
+            std::optional<malloy::websocket::stream> stream;
+#if MALLOY_FEATURE_TLS
+            if constexpr (UseTLS) {
+                boost::beast::ssl_stream<malloy::tcp::stream<>> s{ malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)}, *m_tls_ctx };
+                if (auto ec = set_tls_hostname(s.native_handle(), host); ec)
+                    co_return std::unexpected(ec);
+
+                stream.emplace(std::move(s));
+            }
+            else
+#endif
+                stream.emplace(malloy::tcp::stream<>{boost::asio::make_strand(*m_ioc)});
+
+            // Create connection
+            auto conn = websocket::connection::make(m_cfg.logger->clone("connection"), std::move(*stream), m_cfg.user_agent);
+
+            // Connect
+            if (const auto ec = co_await conn->connect(results, resource); ec)
+                co_return std::unexpected(ec);
+
+            co_return conn;
         }
     };
 

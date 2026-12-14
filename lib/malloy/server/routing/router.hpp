@@ -20,12 +20,14 @@
     #include "../http/connection_tls.hpp"
 #endif
 
+#include <boost/asio/co_spawn.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/version.hpp>
 #include <spdlog/logger.h>
 
 #include <concepts>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -432,6 +434,10 @@ namespace malloy::server
         /**
          * Add a websocket endpoint.
          *
+         * @details The handler is a coroutine: `malloy::awaitable<void>(const malloy::http::request<>&, const std::shared_ptr<malloy::server::websocket::connection>&)`.
+         *          It usually starts by awaiting `connection->accept(request)`. Both the request and the connection stay
+         *          valid until it completed. It runs within the strand of the connection.
+         *
          * @param resource The resource path.
          * @param handler The handler for incoming websocket requests.
          * @return Whether adding the endpoint was successful.
@@ -708,9 +714,30 @@ namespace malloy::server
 
                 malloy::http::request req;
                 req.base() = gen->header();
-                ep->handler(std::move(req), connection);
 
-                // We're done handling this request. The route handler will handle everything from hereon.
+                // Run the handler in its own coroutine, within the strand of the connection.
+                // The HTTP connection which received the upgrade request is done at this point. The route handler will
+                // handle everything from hereon.
+                boost::asio::co_spawn(
+                    connection->get_executor(),
+                    run_websocket_handler(ep->handler, std::move(req), connection),
+                    [logger = connection->logger()](const std::exception_ptr e) {
+                        if (!e)
+                            return;
+
+                        // Note: The connection gets closed as nobody refers to it anymore
+                        try {
+                            std::rethrow_exception(e);
+                        }
+                        catch (const std::exception& ex) {
+                            logger->error("exception in websocket handler: {}", ex.what());
+                        }
+                        catch (...) {
+                            logger->error("exception in websocket handler: unknown exception");
+                        }
+                    }
+                );
+
                 return;
             }
         }
@@ -719,6 +746,19 @@ namespace malloy::server
          * @tparam UsesCaptures Whether the handler takes the regex capture groups as second parameter.
          * @tparam Result What the handler returns: A response, a variant of responses or an awaitable of either.
          */
+        /**
+         * Runs the handler of a WebSocket endpoint.
+         *
+         * @details This owns everything the handler refers to: The handler itself, the request and the connection.
+         */
+        [[nodiscard]]
+        static
+        awaitable<void>
+        run_websocket_handler(const websocket::connection::handler_t handler, const malloy::http::request<> req, const std::shared_ptr<websocket::connection> connection)
+        {
+            co_await handler(req, connection);
+        }
+
         template<
             bool UsesCaptures,
             typename Result,

@@ -33,14 +33,21 @@ int main()
     {
         // Add a websocket endpoint
         // This will simply echo back everything the client sends until the client closes the connection
-        router.add_websocket("/echo", [](const malloy::http::request<>& req, auto connection) {
-            std::make_shared<malloy::examples::ws::ws_echo<false>>(connection)->run(req);
-        });
+        router.add_websocket("/echo", &malloy::examples::ws::server_echo);
 
         // Add a websocket endpoint
         // This will send a couple of messages to the client and then close the connection
-        router.add_websocket("/timer", [](const malloy::http::request<>& req, auto connection) {
-            std::make_shared<malloy::examples::ws::server_timer>(connection)->run(req);
+        router.add_websocket("/timer", &malloy::examples::ws::server_timer);
+
+        // Add a websocket endpoint
+        // The handler is a coroutine: This one greets the client and closes the connection right away.
+        router.add_websocket("/hello", [](const malloy::http::request<>& req, const auto& connection) -> malloy::awaitable<void> {
+            // Accept the connection
+            if (const auto ec = co_await connection->accept(req); ec)
+                co_return;
+
+            co_await connection->send("Hello from Malloy!");
+            co_await connection->disconnect();
         });
     }
 

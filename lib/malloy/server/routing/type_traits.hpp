@@ -32,7 +32,10 @@ namespace malloy::server::concepts
         detail::route_handler_helper<F, const Req&, const std::vector<std::string>>;
 
     template<typename Func>
-    concept websocket_handler = std::invocable <Func, const malloy::http::request_header<>&, const std::shared_ptr<websocket::connection>&>;
+    concept websocket_handler = requires(Func f, const malloy::http::request<>& req, const std::shared_ptr<websocket::connection>& conn)
+    {
+        { std::invoke(f, req, conn) } -> std::same_as<malloy::awaitable<void>>;
+    };
 
     template<typename H>
     concept request_filter =
@@ -88,8 +91,13 @@ namespace malloy::server::concepts
  * The request header stays valid until the coroutine completed.
  *
  * @section websocket_handler 
- * @par A callback type for router::add_websocket. The expression `f(h, c)` must
- * be valid, where `f` is `T&`, h is `const malloy::http::request_header<>&` and
- * `c` is `const std::shared_ptr<malloy::server::websocket::connection>&`.
+ * @par A handler type for router::add_websocket. The expression `f(r, c)` must
+ * be valid and return a `malloy::awaitable<void>`, where `f` is `T&`, r is
+ * `const malloy::http::request<>&` and `c` is
+ * `const std::shared_ptr<malloy::server::websocket::connection>&`.
+ *
+ * @par The handler is a coroutine which owns the connection: It usually awaits
+ * `c->accept(r)` first and then reads and sends messages until the connection
+ * gets closed. The request and the connection stay valid until it completed.
  * 
  */

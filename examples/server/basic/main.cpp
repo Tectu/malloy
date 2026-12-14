@@ -49,9 +49,7 @@ int main()
         router.add_file_serving("/files", examples_doc_root);
 
         // Add a websocket echo endpoint
-        router.add_websocket("/echo", [](const auto& req, auto writer) {
-            std::make_shared<malloy::examples::ws::server_echo>(writer)->run(req);
-        });
+        router.add_websocket("/echo", &malloy::examples::ws::server_echo);
     }
 
     // Start

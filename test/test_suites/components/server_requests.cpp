@@ -186,8 +186,9 @@ TEST_SUITE("server - requests")
 
         auto ctx = make_ctx(port);
         ctx.router().add_policy("/ws", deny_policy);
-        ctx.router().add_websocket("/ws", [&](const auto&, const auto&) {
+        ctx.router().add_websocket("/ws", [&](const auto&, const auto&) -> malloy::awaitable<void> {
             handler_invoked = true;
+            co_return;
         });
         auto session = start(std::move(ctx));
 
@@ -231,8 +232,9 @@ TEST_SUITE("server - requests")
         ctx.router().add(malloy::http::method::get, "/(denied|allowed)", [](const auto&) {
             return make_response("handler");
         });
-        ctx.router().add_websocket("/denied-ws", [&](const auto&, const auto&) {
+        ctx.router().add_websocket("/denied-ws", [&](const auto&, const auto&) -> malloy::awaitable<void> {
             handler_invoked = true;
+            co_return;
         });
         auto session = start(std::move(ctx));
 

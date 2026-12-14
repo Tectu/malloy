@@ -1,22 +1,34 @@
 #pragma once
 
 #include "types.hpp"
+#include "../awaitable.hpp"
 #include "../error.hpp"
 #include "../type_traits.hpp"
 #include "../utils.hpp"
-#include "../detail/action_queue.hpp"
+#include "../detail/async_mutex.hpp"
 #include "../http/request.hpp"
 #include "../websocket/stream.hpp"
 
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/post.hpp>
+#include <boost/asio/any_io_executor.hpp>
+#include <boost/asio/as_tuple.hpp>
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/core/error.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include <atomic>
+#include <chrono>
 #include <concepts>
+#include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
 
 namespace malloy::websocket
 {
@@ -27,19 +39,26 @@ namespace malloy::websocket
      * @brief Represents a connection via the WebSocket protocol
      * @details Provides basic management of a websocket connection. Will close the
      * connection on destruction. The interface is entirely asynchronous and uses
-     * callback functions
-     * @note The functions: connect, accept, disconnect, send, and read are fully threadsafe. Calls to these functions will wait asynchronously until all other
-     * queued actions are completed.
+     * coroutines: Every operation returns a malloy::awaitable which completes once
+     * the operation is done. Errors are returned, not thrown.
+     * @note The functions: connect, accept, disconnect, force_disconnect, send and read are fully threadsafe: They may be
+     * awaited by coroutines running on any executor.
+     * @note Messages sent by multiple coroutines at the same time are sent one after the other, in the order send() was
+     * called. Only one coroutine may read at a time.
+     * @warning Objects passed by reference (buffers, payloads, requests) need to stay valid until the operation completed.
      */
     template<bool isClient>
     class connection :
         public std::enable_shared_from_this<connection<isClient>>
     {
-        using ws_executor_t = std::invoke_result_t<decltype(&stream::get_executor), stream*>;
-        using act_queue_t = malloy::detail::action_queue<ws_executor_t>;
-
     public:
-        using handler_t = std::function<void(const malloy::http::request<>&, const std::shared_ptr<connection>&)>;
+        /**
+         * The handler for an incoming connection (server).
+         *
+         * @details A coroutine which usually starts by awaiting accept(). The request and the connection stay valid
+         *          until it completed.
+         */
+        using handler_t = std::function<awaitable<void>(const malloy::http::request<>&, const std::shared_ptr<connection>&)>;
 
         /**
          * The connection state.
@@ -74,6 +93,20 @@ namespace malloy::websocket
         logger() const noexcept
         {
             return m_logger;
+        }
+
+        /**
+         * Get the executor of the connection.
+         *
+         * @details All operations of this connection are executed within this executor (a strand).
+         *
+         * @return The executor.
+         */
+        [[nodiscard]]
+        boost::asio::any_io_executor
+        get_executor() const
+        {
+            return m_executor;
         }
 
         /**
@@ -123,48 +156,14 @@ namespace malloy::websocket
          * @note Only available if isClient == true
          * @param target The list of resolved endpoints to connect to
          * @param resource A suburl to make the connection on (e.g. `/api/websocket`)
-         * @param done Callback invoked on accepting the handshake or an error
-         * occurring
+         * @return The error (if any)
          */
-        template<concepts::accept_handler Callback>
-        void
-        connect(const boost::asio::ip::tcp::resolver::results_type& target, const std::string& resource, Callback&& done)
+        [[nodiscard]]
+        awaitable<error_code>
+        connect(const boost::asio::ip::tcp::resolver::results_type& target, const std::string& resource)
             requires(isClient)
         {
-            m_logger->trace("connect()");
-
-            // ToDo: Return ec instead of throwing
-            if (m_state != state::inactive)
-                throw std::logic_error{"connect() called on already active websocket connection"};
-
-            // Set the timeout for the operation
-            m_ws.get_lowest_layer([](auto& stream) { stream.expires_after(std::chrono::seconds(30)); });
-
-            // The hostname which was resolved (if any)
-            std::string host_name = target.empty() ? std::string{ } : target.begin()->host_name();
-
-            // Connect
-            m_ws.async_connect(
-                target,
-                [this, me = this->shared_from_this(), done = std::forward<Callback>(done), resource, host_name = std::move(host_name)](auto ec, boost::asio::ip::tcp::resolver::results_type::endpoint_type ep) mutable {
-                    if (ec) {
-                        done(ec);
-                    }
-                    else {
-                        me->on_connect(
-                            ec,
-                            ep,
-                            host_name,
-                            resource,
-                            [this, done = std::forward<Callback>(done)](auto ec) mutable {
-                                if (!ec)
-                                    go_active();
-                                std::invoke(std::forward<decltype(done)>(done), ec);
-                            }
-                        );
-                    }
-                }
-            );
+            return on_strand(do_connect(target, resource));
         }
 
         /**
@@ -173,195 +172,180 @@ namespace malloy::websocket
          * @note Calling this function is only valid if `make` was passed a
          * connected stream ready to be accepted (e.g. http stream that `req` was
          * read from)
-         * @warning `done` is only invoked on successful connection
          * @param req The request to accept. boost::beast::websocket::is_upgrade(req) must be true
-         * @param done Callback invoked on successful accepting of the request. NOT
-         * invoked on failure. Must be invocable without any parameters (i.e. `f()`)
+         * @return The error (if any)
          */
-        template<class Body, class Fields, std::invocable<> Callback>
-        void
-        accept(const boost::beast::http::request<Body, Fields>& req, Callback&& done)
+        template<class Body, class Fields>
+        [[nodiscard]]
+        awaitable<error_code>
+        accept(const boost::beast::http::request<Body, Fields>& req)
             requires(!isClient)
         {
-            m_logger->trace("accept()");
-
-            if (m_state != state::inactive)
-                throw std::logic_error{"accept() called on already active websocket connection"};
-
-            // Update state
-            m_state = state::handshaking;
-
-            setup_connection();
-
-            // Accept the websocket handshake
-            m_ws.async_accept(req, [this, me = this->shared_from_this(), done = std::forward<decltype(done)>(done)](malloy::error_code ec) mutable {
-                m_logger->trace("on_accept()");
-
-                // Check for errors
-                if (ec) {
-                    m_logger->error("on_accept(): {}", ec.message());
-                    return;
-                }
-
-                // We're good to go
-                go_active();
-
-                std::invoke(std::forward<decltype(done)>(done));
-            });
+            return on_strand(do_accept(req));
         }
 
         /**
          * @brief Disconnect/stop/close the connection.
+         * @details Messages which are still being sent are sent before the connection gets closed.
          * @note Attempting to send or receive after calling this will result in error(s).
          * @note Calling this function will have no effect if the connection state is closed or closing.
          *
          * @param why Reason why the connection is being closed.
+         * @return The error (if any)
          *
          * @sa force_disconnect()
          */
-        void
-        disconnect(boost::beast::websocket::close_reason why = boost::beast::websocket::normal)
+        [[nodiscard]]
+        awaitable<error_code>
+        disconnect(const boost::beast::websocket::close_reason why = boost::beast::websocket::normal)
         {
-            m_logger->trace("disconnect()");
-
-            if (m_state == state::closed || m_state == state::closing)
-                return;
-
-            auto build_act = [this, why, me = this->shared_from_this()](const auto& on_done) mutable {
-                // Check we haven't been beaten to it
-                if (m_state == state::closed || m_state == state::closing) {
-                    on_done();
-                    return;
-                }
-
-                do_disconnect(why, on_done);
-            };
-
-            // We queue in both read and write, and whichever gets there first wins 
-            m_write_queue.push(build_act);
-            m_read_queue.push(build_act);
+            return on_strand(do_disconnect(why, true));
         }
 
         /**
-         * @brief Same as disconnect, but bypasses all queues and runs immediately.
+         * @brief Same as disconnect, but does not wait for messages which are still being sent.
          * @note Attempting to send or receive after calling this will result in error(s).
          * @note Calling this function will have no effect if the connection state is closed or closing.
          *
+         * @param why Reason why the connection is being closed.
+         * @return The error (if any)
+         *
          * @sa disconnect()
          */
-        void
-        force_disconnect(boost::beast::websocket::close_reason why = boost::beast::websocket::normal)
+        [[nodiscard]]
+        awaitable<error_code>
+        force_disconnect(const boost::beast::websocket::close_reason why = boost::beast::websocket::normal)
         {
-            m_logger->trace("force_disconnect()");
-
-            if (m_state == state::inactive)
-                throw std::logic_error{"force_disconnect() called on inactive websocket connection"};
-
-            else if (m_state == state::closed || m_state == state::closing)
-                return; // Already disconnecting
-
-            do_disconnect(why, []{});
+            return on_strand(do_disconnect(why, false));
         }
 
         /**
          * @brief Read a complete message into a buffer
          * @warning The caller is responsible for keeping the memory used by `buff`
-         * alive until `done` is called
+         * alive until the operation completed
          *
          * @param buff Buffer to put the message into. Must satisfy dynamic_buffer @ref general_concepts
-         * @param done Callback invoked on the message being read
-         * (successfully or otherwise). Must satisfy async_read_handler @ref
-         * general_concepts. Will NOT be invoked on the websocket being closed
-         * before the message could be fully or partially read
-         *
+         * @return Number of bytes read or the error. The error is malloy::websocket::error::closed if the peer closed
+         * the connection and boost::asio::error::operation_aborted if the connection got closed by disconnect() or
+         * force_disconnect() while reading.
          */
-        void
-        read(concepts::dynamic_buffer auto& buff, concepts::async_read_handler auto&& done)
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        read(concepts::dynamic_buffer auto& buff)
         {
-            m_logger->trace("read()");
-
-            m_read_queue.push(
-                [
-                    this,
-                    me = this->shared_from_this(),
-                    buff = &buff, // Capturing reference by value copies the object
-                    done = std::forward<decltype(done)>(done)
-                ]
-                (const auto& on_done) mutable
-                {
-                    assert(buff != nullptr);
-                    m_ws.async_read(*buff, [this, me, on_done, done = std::forward<decltype(done)>(done)](auto ec, auto size) mutable {
-                        std::invoke(std::forward<decltype(done)>(done), ec, size);
-                        on_done();
-                    });
-               }
-           );
+            return on_strand(do_read(buff));
         }
 
         /**
-         * @brief Send the contents of a buffer to the client.
+         * @brief Read a complete message
+         *
+         * @return The message or the error. See read(concepts::dynamic_buffer auto&) for the errors.
+         */
+        [[nodiscard]]
+        awaitable< std::expected<boost::beast::flat_buffer, error_code> >
+        read()
+        {
+            boost::beast::flat_buffer buffer;
+
+            const auto bytes_read = co_await read(buffer);
+            if (!bytes_read)
+                co_return std::unexpected(bytes_read.error());
+
+            co_return buffer;
+        }
+
+        /**
+         * @brief Send the contents of a buffer to the peer.
          * @warning The caller is responsible for keeping the memory of `payload`
-         * alive until `done` is invoked
+         * alive until the operation completed
          *
          * @param payload The payload to send. Must satisfy const_buffer_sequence
          *  @ref general_concepts
-         * @param done Callback invoked after the message is written (successfully
-         * or otherwise). Must satisfy async_read_handler @ref general_concepts
+         * @return Number of bytes written or the error
          */
-        template<concepts::async_read_handler Callback>
-        void
-        send(const concepts::const_buffer_sequence auto& payload, Callback&& done)
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        send(const concepts::const_buffer_sequence auto& payload)
         {
-            m_logger->trace("send(). payload size: {}", payload.size());
+            return on_strand(do_send(payload));
+        }
 
-            m_write_queue.push([buff = payload, done = std::forward<Callback>(done), this, me = this->shared_from_this()](const auto& on_done) mutable {
-                m_ws.async_write(buff, [this, me, on_done, done = std::forward<decltype(done)>(done)](auto ec, auto size) mutable {
-                    on_write(ec, size);
-                    std::invoke(std::forward<Callback>(done), ec, size);
-                    on_done();
-                });
-            });
+        /**
+         * @brief Send a string to the peer.
+         *
+         * @param payload The payload to send.
+         * @return Number of bytes written or the error
+         */
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        send(std::string payload)
+        {
+            const auto buffer = malloy::buffer(payload);
+
+            co_return co_await send(buffer);
         }
 
     private:
-        enum class sending_state
-        {
-            idling,
-            sending
-        };
-
-        enum sending_state m_sending_state = sending_state::idling;
         std::shared_ptr<spdlog::logger> m_logger;
         stream m_ws;
+        boost::asio::any_io_executor m_executor;
         std::string m_agent_string;
-        act_queue_t m_write_queue;
-        act_queue_t m_read_queue;
+        malloy::detail::async_mutex m_write_mutex;
+        bool m_reading = false;     // Only accessed within the strand
         std::atomic<state> m_state{ state::inactive };
 
         connection(
             std::shared_ptr<spdlog::logger> logger, stream&& ws, std::string agent_str) :
             m_logger(std::move(logger)),
             m_ws{std::move(ws)},
+            m_executor{m_ws.get_executor()},
             m_agent_string{std::move(agent_str)},
-            m_write_queue{boost::asio::make_strand(m_ws.get_executor())},
-            m_read_queue{boost::asio::make_strand(m_ws.get_executor())}
+            m_write_mutex{m_executor}
         {
             // Sanity check logger
             if (!m_logger)
                 throw std::invalid_argument("no valid logger provided.");
         }
-        
-        void
-        go_active()
+
+        /**
+         * Run an operation within the strand of this connection.
+         *
+         * @details The stream must not be accessed by multiple threads at the same time. Coroutines running within the
+         *          strand already (eg. the handler of a server connection) execute the operation directly.
+         *
+         * @note This keeps the connection alive until the operation completed.
+         */
+        template<typename T>
+        [[nodiscard]]
+        awaitable<T>
+        on_strand(awaitable<T> op)
         {
-            m_logger->trace("go_active()");
+            const auto self = this->shared_from_this();
 
-            // Update state
-            m_state = state::active;
+            if ((co_await boost::asio::this_coro::executor) == m_executor)
+                co_return co_await std::move(op);
 
-            // Start/run action queues
-            m_read_queue.run();
-            m_write_queue.run();
+            co_return co_await boost::asio::co_spawn(m_executor, std::move(op), boost::asio::use_awaitable);
+        }
+
+        /**
+         * The error to report if the connection is not in the active state.
+         */
+        [[nodiscard]]
+        error_code
+        check_active() const
+        {
+            switch (m_state) {
+                case state::active:
+                    return { };
+
+                case state::closing:
+                case state::closed:
+                    return error::closed;
+
+                default:
+                    return boost::asio::error::not_connected;
+            }
         }
 
         void
@@ -376,84 +360,59 @@ namespace malloy::websocket
             );
 
             // Set agent string/field
-            const auto agent_field = isClient ? malloy::http::field::user_agent : malloy::http::field::server;
+            constexpr auto agent_field = isClient ? malloy::http::field::user_agent : malloy::http::field::server;
             m_ws.set_option(
                 boost::beast::websocket::stream_base::decorator(
-                    [this, agent_field](boost::beast::websocket::request_type& req) {
+                    [this](boost::beast::websocket::request_type& req) {
                         req.set(agent_field, m_agent_string);
                     }
                 )
             );
         }
 
-        void
-        do_disconnect(boost::beast::websocket::close_reason why, const std::invocable<> auto& on_done)
+        [[nodiscard]]
+        awaitable<error_code>
+        do_connect(const boost::asio::ip::tcp::resolver::results_type& target, const std::string& resource)
         {
-            m_logger->trace("do_disconnect()");
+            m_logger->trace("connect()");
+
+            if (m_state != state::inactive)
+                co_return boost::asio::error::already_connected;
 
             // Update state
-            m_state = state::closing;
+            m_state = state::handshaking;
 
-            m_ws.async_close(why, [me = this->shared_from_this(), this, on_done](auto ec) {
-                if (ec)
-                    m_logger->error("could not close websocket: '{}'", ec.message());    // TODO: See #40
-                else
-                    on_close();
+            // Set the timeout for the operation
+            m_ws.get_lowest_layer([](auto& stream) { stream.expires_after(std::chrono::seconds(30)); });
 
-                on_done();
-            });
-        }
+            // The hostname which was resolved (if any)
+            const std::string host_name = target.empty() ? std::string{ } : target.begin()->host_name();
 
-        void
-        on_connect(
-            boost::beast::error_code ec,
-            boost::asio::ip::tcp::resolver::results_type::endpoint_type ep,
-            const std::string& host_name,
-            const std::string& resource,
-            concepts::accept_handler auto&& on_handshake)
-        {
-            m_logger->trace("on_connect()");
-
-            if (ec) {
-                m_logger->error("on_connect(): {}", ec.message());
-                on_handshake(ec);
-                return;
+            // Connect
+            const auto [ec_connect, ep] = co_await m_ws.async_connect(target, boost::asio::as_tuple(boost::asio::use_awaitable));
+            if (ec_connect) {
+                m_logger->error("connect(): {}", ec_connect.message());
+                m_state = state::closed;
+                co_return ec_connect;
             }
 
-            m_ws.get_lowest_layer([](auto& s) { s.expires_never(); }); // websocket has its own timeout system that conflicts
-
-            // Update the m_host string. This will provide the value of the
-            // Host HTTP header during the WebSocket handshake.
+            // The value of the Host HTTP header during the WebSocket handshake.
             // See https://tools.ietf.org/html/rfc7230#section-5.4
             const std::string host = fmt::format("{}:{}", host_name.empty() ? ep.address().to_string() : host_name, ep.port());
 
 #if MALLOY_FEATURE_TLS
-            if constexpr (isClient) {
-                if (m_ws.is_tls()) {
-                    // TODO: Should this be a separate method?
-                    m_ws.async_handshake_tls(
-                        boost::asio::ssl::stream_base::handshake_type::client,
-                        [on_handshake = std::forward<decltype(on_handshake)>(on_handshake), resource, host, me = this->shared_from_this()](auto ec) mutable
-                        {
-                            if (ec) {
-                                on_handshake(ec);
-                                return;
-                            }
-
-                            me->on_ready_for_handshake(host, resource, std::forward<decltype(on_handshake)>(on_handshake));
-                        }
-                    );
-                    return;
+            // Perform the TLS handshake
+            if (m_ws.is_tls()) {
+                const auto [ec_tls] = co_await m_ws.async_handshake_tls(
+                    boost::asio::ssl::stream_base::handshake_type::client,
+                    boost::asio::as_tuple(boost::asio::use_awaitable)
+                );
+                if (ec_tls) {
+                    m_state = state::closed;
+                    co_return ec_tls;
                 }
             }
 #endif
-            on_ready_for_handshake(host, resource, std::forward<decltype(on_handshake)>(on_handshake));
-        }
-
-        void
-        on_ready_for_handshake(const std::string& host, const std::string& resource, concepts::accept_handler auto&& on_handshake)
-        {
-            m_logger->trace("on_ready_for_handshake()");
 
             // Turn off the timeout on the tcp_stream, because
             // the websocket stream has its own timeout system.
@@ -461,30 +420,132 @@ namespace malloy::websocket
             setup_connection();
 
             // Perform the websocket handshake
-            m_ws.async_handshake(
-                host,
-                resource,
-                std::forward<decltype(on_handshake)>(on_handshake)
-            );
+            const auto [ec_handshake] = co_await m_ws.async_handshake(host, resource, boost::asio::as_tuple(boost::asio::use_awaitable));
+            if (ec_handshake) {
+                m_state = state::closed;
+                co_return ec_handshake;
+            }
+
+            // We're good to go
+            m_state = state::active;
+
+            co_return error_code{ };
         }
 
-        void
-        on_write(auto ec, auto size)
+        template<class Body, class Fields>
+        [[nodiscard]]
+        awaitable<error_code>
+        do_accept(const boost::beast::http::request<Body, Fields>& req)
         {
-            m_logger->trace("on_write() wrote: '{}' bytes", size);
+            m_logger->trace("accept()");
+
+            if (m_state != state::inactive)
+                co_return boost::asio::error::already_connected;
+
+            // Update state
+            m_state = state::handshaking;
+
+            setup_connection();
+
+            // Accept the websocket handshake
+            const auto [ec] = co_await m_ws.async_accept(req, boost::asio::as_tuple(boost::asio::use_awaitable));
+            if (ec) {
+                m_logger->error("accept(): {}", ec.message());
+                m_state = state::closed;
+                co_return ec;
+            }
+
+            // We're good to go
+            m_state = state::active;
+
+            co_return error_code{ };
+        }
+
+        [[nodiscard]]
+        awaitable<error_code>
+        do_disconnect(const boost::beast::websocket::close_reason why, const bool wait_for_writes)
+        {
+            m_logger->trace("disconnect()");
+
+            if (m_state == state::closed || m_state == state::closing)
+                co_return error_code{ };
+            if (m_state != state::active)
+                co_return boost::asio::error::not_connected;
+
+            // Let the messages which are being sent go out first
+            std::optional<malloy::detail::async_mutex::guard> lock;
+            if (wait_for_writes) {
+                auto locked = co_await m_write_mutex.lock();
+                if (!locked)
+                    co_return locked.error();
+                lock.emplace(std::move(*locked));
+
+                // Check we haven't been beaten to it
+                if (m_state != state::active)
+                    co_return error_code{ };
+            }
+
+            // Update state
+            m_state = state::closing;
+
+            const auto [ec] = co_await m_ws.async_close(why, boost::asio::as_tuple(boost::asio::use_awaitable));
+            if (ec)
+                m_logger->error("could not close websocket: '{}'", ec.message());    // TODO: See #40
+            m_state = state::closed;
+
+            co_return ec;
+        }
+
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        do_read(concepts::dynamic_buffer auto& buff)
+        {
+            m_logger->trace("read()");
+
+            if (const auto ec = check_active(); ec)
+                co_return std::unexpected(ec);
+
+            // The stream only supports one read at a time
+            if (m_reading)
+                co_return std::unexpected(error_code{ boost::asio::error::already_started });
+
+            m_reading = true;
+            const auto [ec, size] = co_await m_ws.async_read(buff, boost::asio::as_tuple(boost::asio::use_awaitable));
+            m_reading = false;
 
             if (ec) {
-                m_logger->error("on_write failed for websocket connection: '{}'", ec.message());
-                return;
+                // The peer (or we) closed the connection
+                if (ec == error::closed)
+                    m_state = state::closed;
+
+                co_return std::unexpected(ec);
             }
+
+            co_return size;
         }
 
-        void
-        on_close()
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        do_send(const concepts::const_buffer_sequence auto& payload)
         {
-            m_logger->trace("on_close()");
+            m_logger->trace("send(). payload size: {}", boost::asio::buffer_size(payload));
 
-            m_state = state::closed;
+            // The stream only supports one write at a time
+            const auto lock = co_await m_write_mutex.lock();
+            if (!lock)
+                co_return std::unexpected(lock.error());
+
+            if (const auto ec = check_active(); ec)
+                co_return std::unexpected(ec);
+
+            const auto [ec, size] = co_await m_ws.async_write(payload, boost::asio::as_tuple(boost::asio::use_awaitable));
+            m_logger->trace("send(): wrote '{}' bytes", size);
+            if (ec) {
+                m_logger->error("send() failed for websocket connection: '{}'", ec.message());
+                co_return std::unexpected(ec);
+            }
+
+            co_return size;
         }
     };
 

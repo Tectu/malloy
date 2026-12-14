@@ -49,6 +49,8 @@ namespace malloy::websocket
     * @note Not all of the interface has explicit documentation. You can assume
     * that anything without documentation simply calls the function of the same
     * name on the underlying stream
+    * @note The asynchronous operations accept any completion token (eg. `boost::asio::use_awaitable`). Arguments passed by
+    * reference need to stay valid until the operation completed.
 	*/
 	class stream
     {
@@ -90,8 +92,7 @@ namespace malloy::websocket
         }
 #endif
 
-        // ToDo: Concept
-        template<typename Callback>
+        template<boost::asio::completion_token_for<void(malloy::error_code, boost::asio::ip::tcp::endpoint)> Callback>
         auto
         async_connect(const boost::asio::ip::tcp::resolver::results_type& target, Callback&& done)
         {
@@ -179,7 +180,8 @@ namespace malloy::websocket
         async_accept(const boost::beast::http::request<Body, Fields>& req, CompletionHandler&& done)
 		{
 			return std::visit(
-                [req, done = std::forward<decltype(done)>(done)](auto& s) mutable {
+                // Note: The stream refers to the request until the operation completed, don't copy it into this closure
+                [&req, done = std::forward<decltype(done)>(done)](auto& s) mutable {
                     return s.async_accept(req, std::forward<decltype(done)>(done));
                 },
                 m_underlying_conn
@@ -200,10 +202,10 @@ namespace malloy::websocket
 
 		template<boost::asio::completion_token_for<void(malloy::error_code)> Callback>
 		auto
-        async_handshake(std::string host, std::string target, Callback&& done)
+        async_handshake(const std::string& host, const std::string& target, Callback&& done)
 		{
 			return std::visit(
-                [host = std::move(host), target = std::move(target), done = std::forward<Callback>(done)](auto& s) mutable {
+                [&host, &target, done = std::forward<Callback>(done)](auto& s) mutable {
 				    return s.async_handshake(host, target, std::forward<Callback>(done));
 			    },
                 m_underlying_conn
@@ -319,20 +321,14 @@ namespace malloy::websocket
 		}
 
 #if MALLOY_FEATURE_TLS
-		template<concepts::accept_handler Callback>
-        void
-        async_handshake_tls(boost::asio::ssl::stream_base::handshake_type type, Callback&& done)
+		template<boost::asio::completion_token_for<void(malloy::error_code)> Callback>
+        auto
+        async_handshake_tls(const boost::asio::ssl::stream_base::handshake_type type, Callback&& done)
         {
 			if (!is_tls())
                 throw std::logic_error{"async_handshake_tls called on non-tls stream"};
 
-            std::visit(
-                [done = std::forward<Callback>(done), type](auto& s) mutable {
-                    if constexpr (std::same_as<std::decay_t<decltype(s)>, detail::tls_stream>)
-                        s.next_layer().async_handshake(type, std::forward<Callback>(done));
-                },
-                m_underlying_conn
-            );
+            return std::get<detail::tls_stream>(m_underlying_conn).next_layer().async_handshake(type, std::forward<Callback>(done));
         }
 		#endif
 

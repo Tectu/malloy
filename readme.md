@@ -139,8 +139,19 @@ int main()
         router.add_file_serving("/files", examples_doc_root);
 
         // Add a websocket echo endpoint
-        router.add_websocket("/echo", [](const auto& req, auto writer) {
-            std::make_shared<malloy::examples::ws::server_echo>(writer)->run(req);
+        router.add_websocket("/echo", [](const auto& req, const auto& connection) -> malloy::awaitable<void> {
+            // Accept the connection
+            if (co_await connection->accept(req))
+                co_return;
+
+            // Send back every message until the client closes the connection
+            while (true) {
+                auto message = co_await connection->read();
+                if (!message)
+                    co_return;
+
+                co_await connection->send(message->cdata());
+            }
         });
     }
 
