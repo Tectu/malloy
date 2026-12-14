@@ -5,7 +5,6 @@ target_sources(
             HEADERS
             BASE_DIRS ${MALLOY_CORE_BASE_DIR}
             FILES
-                action_queue.hpp
                 async_mutex.hpp
                 controller_run_result.hpp
 )
