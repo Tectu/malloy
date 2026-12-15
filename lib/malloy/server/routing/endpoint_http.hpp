@@ -47,7 +47,6 @@ namespace malloy::server
          * The default implementation only checks for the matching method.
          *
          * @param req The request to check.
-         * @param location The location to check for matching.
          * @return Whether this endpoint matches the request.
          */
         [[nodiscard]]

@@ -68,7 +68,7 @@ namespace malloy::server::concepts
  * @par If the capture group parameter is omitted the matches will not be
  * extracted from the input regex.
  *
- * @par The handler returns either a malloy::http::response<T>, a std::variant of
+ * @par The handler returns either a `malloy::http::response<T>`, a `std::variant` of
  * such responses or a malloy::awaitable of one of these. The latter makes the
  * handler a coroutine: It may `co_await` other asynchronous operations before it
  * `co_return`s the response. The request (and the capture results) passed to the

@@ -113,7 +113,12 @@ namespace malloy::server::http
             }
 
             /**
-             * @copydoc body()
+             * Read the request body.
+             *
+             * @sa body(SetupCb)
+             *
+             * @tparam Body The body type.
+             * @return The request or the error.
              */
             template<typename Body>
             [[nodiscard]]

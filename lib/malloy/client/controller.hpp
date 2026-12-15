@@ -157,7 +157,7 @@ namespace malloy::client
         /**
          * Perform an HTTP request.
          *
-         * @detail This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (http:// vs. https://).
+         * @details This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (http:// vs. https://).
          *
          * @note Parsing the URL from string can be expensive. If you need to issue the same request repeatedly, consider manually building
          *       the HTTP request using malloy::http::build_request() and then using either the http_request() overload or the https_request()
@@ -284,7 +284,7 @@ namespace malloy::client
         /**
          * Create a websocket connection.
          *
-         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
+         * @details If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
          *
          * @param host The host.
          * @param port The port.
@@ -303,8 +303,8 @@ namespace malloy::client
         /**
          * Create a websocket connection.
          *
-         * @detail This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (ws:// vs. wss://).
-         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
+         * @details This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (ws:// vs. wss://).
+         * @details If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
          *
          * @param url The URL.
          * @return The connection or the error.
@@ -462,7 +462,7 @@ namespace malloy::client
 #endif
 
         /**
-         * @detail If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
+         * @details If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
          *
          * @return The connection or the error.
          */

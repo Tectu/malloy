@@ -43,8 +43,8 @@ namespace malloy::websocket
      * the operation is done. Errors are returned, not thrown.
      * @note The functions: connect, accept, disconnect, force_disconnect, send and read are fully threadsafe: They may be
      * awaited by coroutines running on any executor.
-     * @note Messages sent by multiple coroutines at the same time are sent one after the other, in the order send() was
-     * called. Only one coroutine may read at a time.
+     * @note Messages sent by multiple coroutines at the same time are sent one after the other, in the order the send
+     * operations got started (awaited or spawned). Only one coroutine may read at a time.
      * @warning Objects passed by reference (buffers, payloads, requests) need to stay valid until the operation completed.
      */
     template<bool isClient>
@@ -133,6 +133,7 @@ namespace malloy::websocket
          * @param logger Logger to use. Must not be `nullptr`
          * @param ws Stream to use. May be unopened/connected but in that case
          * `connect` must be called before this connection can be used
+         * @param agent_string The value of the User-Agent (client) or Server (server) header field of the handshake
          */
         [[nodiscard]]
         static

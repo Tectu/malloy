@@ -335,6 +335,7 @@ namespace malloy::server
          * @param method The HTTP method.
          * @param target The resource path (regex).
          * @param handler The handler to generate the response.
+         * @param extra The request filter.
          * @return Whether adding the route was successful.
          */
         template<
@@ -743,10 +744,6 @@ namespace malloy::server
         }
 
         /**
-         * @tparam UsesCaptures Whether the handler takes the regex capture groups as second parameter.
-         * @tparam Result What the handler returns: A response, a variant of responses or an awaitable of either.
-         */
-        /**
          * Runs the handler of a WebSocket endpoint.
          *
          * @details This owns everything the handler refers to: The handler itself, the request and the connection.
@@ -759,6 +756,12 @@ namespace malloy::server
             co_await handler(req, connection);
         }
 
+        /**
+         * Adds an HTTP regex endpoint.
+         *
+         * @tparam UsesCaptures Whether the handler takes the regex capture groups as second parameter.
+         * @tparam Result What the handler returns: A response, a variant of responses or an awaitable of either.
+         */
         template<
             bool UsesCaptures,
             typename Result,
