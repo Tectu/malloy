@@ -709,7 +709,7 @@ namespace malloy::server
 
                 // Validate route handler
                 if (!ep->handler) {
-                    m_logger->warn("websocket route with resource path \"{}\" has no valid handler assigned.");
+                    m_logger->warn("websocket route with resource path \"{}\" has no valid handler assigned.", ep->resource);
                     continue;
                 }
 
