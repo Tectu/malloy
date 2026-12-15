@@ -11,7 +11,9 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/error.hpp>
 #include <boost/asio/experimental/awaitable_operators.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/system_executor.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 
 #include <chrono>
@@ -301,6 +303,40 @@ TEST_SUITE("websockets")
 
         // The server got to know about it
         CHECK_EQ(get(server_read_future), malloy::websocket::error::closed);
+    }
+
+    TEST_CASE("an operation keeps the connection alive, also when it gets started after everybody else dropped it")
+    {
+        constexpr std::uint16_t port = 13315;
+
+        auto ctx = make_server(port);
+        ctx.router().add_websocket("/", [&](const malloy::http::request<>& req, const server_connection& conn) -> malloy::awaitable<void> {
+            if (co_await conn->accept(req))
+                co_return;
+
+            // Create the operation now but start it once this handler (the only owner of the connection) is gone
+            boost::asio::co_spawn(
+                conn->get_executor(),
+                [op = conn->send(server_msg), executor = conn->get_executor()]() mutable -> malloy::awaitable<void> {
+                    boost::asio::steady_timer timer{ executor, std::chrono::milliseconds{ 100 } };
+                    co_await timer.async_wait(boost::asio::use_awaitable);
+
+                    const auto bytes_written = co_await std::move(op);
+                    CHECK(bytes_written);
+                },
+                boost::asio::detached
+            );
+        });
+        auto session = start(std::move(ctx));
+
+        run_client(port, false, [&](const client_connection conn) -> malloy::awaitable<void> {
+            const auto message = co_await conn->read();
+            REQUIRE_MESSAGE(message, message.error().message());
+            CHECK_EQ(to_string(*message), server_msg);
+
+            // The connection is gone once the operation completed
+            CHECK_FALSE(co_await conn->read());
+        });
     }
 
     TEST_CASE("operations fail on a connection which was not accepted")

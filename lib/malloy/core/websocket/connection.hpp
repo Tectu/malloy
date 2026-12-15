@@ -29,6 +29,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace malloy::websocket
 {
@@ -45,6 +46,8 @@ namespace malloy::websocket
      * awaited by coroutines running on any executor.
      * @note Messages sent by multiple coroutines at the same time are sent one after the other, in the order the send
      * operations got started (awaited or spawned). Only one coroutine may read at a time.
+     * @note Every operation keeps the connection alive from the moment the awaitable is created until it completed (or
+     * got destroyed).
      * @warning Objects passed by reference (buffers, payloads, requests) need to stay valid until the operation completed.
      */
     template<bool isClient>
@@ -246,13 +249,7 @@ namespace malloy::websocket
         awaitable< std::expected<boost::beast::flat_buffer, error_code> >
         read()
         {
-            boost::beast::flat_buffer buffer;
-
-            const auto bytes_read = co_await read(buffer);
-            if (!bytes_read)
-                co_return std::unexpected(bytes_read.error());
-
-            co_return buffer;
+            return on_strand(do_read_message());
         }
 
         /**
@@ -281,9 +278,7 @@ namespace malloy::websocket
         awaitable< std::expected<std::size_t, error_code> >
         send(std::string payload)
         {
-            const auto buffer = malloy::buffer(payload);
-
-            co_return co_await send(buffer);
+            return on_strand(do_send_string(std::move(payload)));
         }
 
     private:
@@ -314,19 +309,34 @@ namespace malloy::websocket
          * @details The stream must not be accessed by multiple threads at the same time. Coroutines running within the
          *          strand already (eg. the handler of a server connection) execute the operation directly.
          *
-         * @note This keeps the connection alive until the operation completed.
+         * @note This keeps the connection alive until the operation completed. The reference is taken right away, not
+         *       when the returned awaitable gets started: The caller might have dropped the connection by then (eg. when
+         *       spawning the operation onto another executor).
          */
         template<typename T>
         [[nodiscard]]
         awaitable<T>
         on_strand(awaitable<T> op)
         {
-            const auto self = this->shared_from_this();
+            return run_on_strand(this->shared_from_this(), std::move(op));
+        }
 
-            if ((co_await boost::asio::this_coro::executor) == m_executor)
+        /**
+         * See on_strand().
+         *
+         * @param self The connection `op` operates on.
+         * @param op The operation.
+         */
+        template<typename T>
+        [[nodiscard]]
+        static
+        awaitable<T>
+        run_on_strand(const std::shared_ptr<connection> self, awaitable<T> op)
+        {
+            if ((co_await boost::asio::this_coro::executor) == self->m_executor)
                 co_return co_await std::move(op);
 
-            co_return co_await boost::asio::co_spawn(m_executor, std::move(op), boost::asio::use_awaitable);
+            co_return co_await boost::asio::co_spawn(self->m_executor, std::move(op), boost::asio::use_awaitable);
         }
 
         /**
@@ -525,6 +535,22 @@ namespace malloy::websocket
             co_return size;
         }
 
+        /**
+         * Same as do_read() but owns the buffer the message is read into.
+         */
+        [[nodiscard]]
+        awaitable< std::expected<boost::beast::flat_buffer, error_code> >
+        do_read_message()
+        {
+            boost::beast::flat_buffer buffer;
+
+            const auto bytes_read = co_await do_read(buffer);
+            if (!bytes_read)
+                co_return std::unexpected(bytes_read.error());
+
+            co_return buffer;
+        }
+
         [[nodiscard]]
         awaitable< std::expected<std::size_t, error_code> >
         do_send(const concepts::const_buffer_sequence auto& payload)
@@ -547,6 +573,18 @@ namespace malloy::websocket
             }
 
             co_return size;
+        }
+
+        /**
+         * Same as do_send() but owns the payload.
+         */
+        [[nodiscard]]
+        awaitable< std::expected<std::size_t, error_code> >
+        do_send_string(const std::string payload)
+        {
+            const auto buffer = malloy::buffer(payload);
+
+            co_return co_await do_send(buffer);
         }
     };
 
