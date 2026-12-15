@@ -206,6 +206,31 @@ TEST_SUITE("server - requests")
         CHECK_FALSE(handler_invoked);
     }
 
+    TEST_CASE("websocket upgrade response carries the agent string")
+    {
+        constexpr std::uint16_t port = 25153;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_websocket("/ws", [&](const auto& req, const auto& conn) -> malloy::awaitable<void> {
+            // Dropping the connection right after the handshake makes the server close the socket
+            co_await conn->accept(req);
+        });
+        auto session = start(std::move(ctx));
+
+        const auto resp = raw_request(
+            port,
+            "GET /ws HTTP/1.1\r\n"
+            "Host: x\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "\r\n"
+        );
+        CHECK(resp.starts_with("HTTP/1.1 101"));
+        CHECK_NE(resp.find("Server: malloy\r\n"), std::string::npos);
+    }
+
     TEST_CASE("access policies can be coroutines")
     {
         constexpr std::uint16_t port = 25152;

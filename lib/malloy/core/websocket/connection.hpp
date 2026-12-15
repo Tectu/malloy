@@ -371,14 +371,26 @@ namespace malloy::websocket
             );
 
             // Set agent string/field
-            constexpr auto agent_field = isClient ? malloy::http::field::user_agent : malloy::http::field::server;
-            m_ws.set_option(
-                boost::beast::websocket::stream_base::decorator(
-                    [this](boost::beast::websocket::request_type& req) {
-                        req.set(agent_field, m_agent_string);
-                    }
-                )
-            );
+            // Note: The client decorates the request of the handshake, the server its response. The stream only invokes a
+            //       decorator which accepts the respective message type.
+            if constexpr (isClient) {
+                m_ws.set_option(
+                    boost::beast::websocket::stream_base::decorator(
+                        [this](boost::beast::websocket::request_type& req) {
+                            req.set(malloy::http::field::user_agent, m_agent_string);
+                        }
+                    )
+                );
+            }
+            else {
+                m_ws.set_option(
+                    boost::beast::websocket::stream_base::decorator(
+                        [this](boost::beast::websocket::response_type& resp) {
+                            resp.set(malloy::http::field::server, m_agent_string);
+                        }
+                    )
+                );
+            }
         }
 
         [[nodiscard]]
