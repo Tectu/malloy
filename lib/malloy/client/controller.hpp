@@ -180,20 +180,12 @@ namespace malloy::client
             const malloy::http::method method_,
             const std::string_view url,
             Filter filter = {}
-        ){
+        )
+        {
             // Build request
-            auto req = malloy::http::build_request<ReqBody>(method_, url);
-            if (!req)
-                // ToDo: Here, we'd want to assign a proper error code indicating the actual failure.
-                co_return std::unexpected(malloy::error_code(1, boost::beast::generic_category()));
-
-            // Make request
-#if MALLOY_FEATURE_TLS
-            if (req->use_tls())
-                co_return co_await make_http_connection<true>(std::move(*req), std::move(filter));
-#endif
-
-            co_return co_await make_http_connection<false>(std::move(*req), std::move(filter));
+            // Note: This happens right away, not once the returned awaitable gets started: The string `url` refers to
+            //       might be gone by then (eg. a temporary passed while spawning the coroutine).
+            return make_http_connection_by_scheme(malloy::http::build_request<ReqBody>(method_, url), std::move(filter));
         }
 
         /**
@@ -314,16 +306,9 @@ namespace malloy::client
         ws_connect(const std::string_view url)
         {
             // Build endpoint
-            auto ep = malloy::websocket::build_endpoint(url);
-            if (!ep)
-                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
-
-#if MALLOY_FEATURE_TLS
-            if (ep->use_tls)
-                co_return co_await make_ws_connection<true>(std::move(ep->host), ep->port, std::move(ep->target));
-#endif
-
-            co_return co_await make_ws_connection<false>(std::move(ep->host), ep->port, std::move(ep->target));
+            // Note: This happens right away, not once the returned awaitable gets started: The string `url` refers to
+            //       might be gone by then (eg. a temporary passed while spawning the coroutine).
+            return make_ws_connection_by_scheme(malloy::websocket::build_endpoint(url));
         }
 
     private:
@@ -375,6 +360,33 @@ namespace malloy::client
                 conn->run(std::move(req), std::move(filter)),
                 boost::asio::use_awaitable
             );
+        }
+
+        /**
+         * Make a plain or a TLS request, based on the scheme of the URL the request was built from.
+         *
+         * @param req The request (if the URL was valid).
+         * @param filter The filter to use when parsing the response.
+         * @return Request result (response or error_code)
+         */
+        template<
+            malloy::http::concepts::body Body,
+            typename Filter
+        >
+        [[nodiscard]]
+        awaitable< http::request_result<Filter> >
+        make_http_connection_by_scheme(std::optional<malloy::http::request<Body>> req, Filter filter)
+        {
+            if (!req)
+                // ToDo: Here, we'd want to assign a proper error code indicating the actual failure.
+                co_return std::unexpected(malloy::error_code(1, boost::beast::generic_category()));
+
+#if MALLOY_FEATURE_TLS
+            if (req->use_tls())
+                co_return co_await make_http_connection<true>(std::move(*req), std::move(filter));
+#endif
+
+            co_return co_await make_http_connection<false>(std::move(*req), std::move(filter));
         }
 
         template<
@@ -460,6 +472,27 @@ namespace malloy::client
             return { };
         }
 #endif
+
+        /**
+         * Create a websocket connection to an endpoint.
+         *
+         * @param ep The endpoint (if the URL was valid).
+         * @return The connection or the error.
+         */
+        [[nodiscard]]
+        awaitable< std::expected<std::shared_ptr<websocket::connection>, malloy::error_code> >
+        make_ws_connection_by_scheme(std::optional<malloy::websocket::endpoint> ep)
+        {
+            if (!ep)
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
+
+#if MALLOY_FEATURE_TLS
+            if (ep->use_tls)
+                co_return co_await make_ws_connection<true>(std::move(ep->host), ep->port, std::move(ep->target));
+#endif
+
+            co_return co_await make_ws_connection<false>(std::move(ep->host), ep->port, std::move(ep->target));
+        }
 
         /**
          * @details If the return value does not hold an error, the connection pointer is guaranteed to be non-null.

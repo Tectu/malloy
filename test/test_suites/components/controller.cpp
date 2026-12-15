@@ -4,6 +4,10 @@
 #include <malloy/server/routing_context.hpp>
 #include <malloy/server/routing/router.hpp>
 #include <malloy/client/controller.hpp>
+#include <malloy/core/utils.hpp>
+
+#include <algorithm>
+#include <string>
 
 namespace mc = malloy::client;
 namespace ms = malloy::server;
@@ -216,6 +220,78 @@ TEST_SUITE("controller - roundtrips")
             REQUIRE(resp);
             CHECK_EQ(resp->result(), malloy::http::status::ok);
             CHECK_EQ((*resp)[malloy::http::field::server], "test-serve-with-a-string-long-enough-to-not-fit-into-sso");
+        });
+    }
+
+    TEST_CASE("The URL of a client request only needs to be valid while making the call")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr auto addr = "127.0.0.1";
+            constexpr uint16_t port = 25127;
+
+            malloy::controller::config general_cfg;
+            general_cfg.logger = spdlog::default_logger();
+
+            mc::controller::config cli_cfg{general_cfg};
+            ms::routing_context::config serve_cfg{general_cfg};
+            serve_cfg.connection_logger = spdlog::default_logger();
+            serve_cfg.interface = addr;
+            serve_cfg.port = port;
+
+            mc::controller cli_ctrl{cli_cfg};
+            ms::routing_context serve_ctrl{serve_cfg};
+
+            serve_ctrl.router().add(malloy::http::method::get, "/ok", [](auto&&) {
+                return malloy::http::generator::ok();
+            });
+            serve_ctrl.router().add_websocket("/ws", [](const auto& req, const auto& conn) -> malloy::awaitable<void> {
+                if (co_await conn->accept(req))
+                    co_return;
+
+                co_await conn->send("hello");
+                co_await conn->disconnect();
+            });
+
+            auto server_session = start(std::move(serve_ctrl));
+            auto client_session = start(cli_ctrl);
+
+            SUBCASE("HTTP")
+            {
+                // The operation gets started after the URL is gone
+                std::string url = "http://" + std::string{ addr } + ":" + std::to_string(port) + "/ok";
+                auto op = cli_ctrl.http_request(url);
+                std::ranges::fill(url, '?');
+
+                const auto resp = co_await std::move(op);
+                REQUIRE(resp);
+                CHECK_EQ(resp->result(), malloy::http::status::ok);
+            }
+
+            SUBCASE("WebSocket")
+            {
+                // The operation gets started after the URL is gone
+                std::string url = "ws://" + std::string{ addr } + ":" + std::to_string(port) + "/ws";
+                auto op = cli_ctrl.ws_connect(url);
+                std::ranges::fill(url, '?');
+
+                const auto conn = co_await std::move(op);
+                REQUIRE_MESSAGE(conn, conn.error().message());
+
+                const auto message = co_await (*conn)->read();
+                REQUIRE(message);
+                CHECK_EQ(malloy::buffers_to_string(message->cdata()), "hello");
+            }
+
+            SUBCASE("invalid URLs are reported")
+            {
+                const auto resp = co_await cli_ctrl.http_request("not a url");
+                CHECK_FALSE(resp);
+
+                // Not a WebSocket scheme
+                const auto conn = co_await cli_ctrl.ws_connect("http://" + std::string{ addr } + ":" + std::to_string(port) + "/ws");
+                REQUIRE_FALSE(conn);
+                CHECK_EQ(conn.error(), boost::system::errc::invalid_argument);
+            }
         });
     }
 }
