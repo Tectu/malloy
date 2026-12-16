@@ -143,16 +143,9 @@ namespace malloy::websocket
         std::shared_ptr<connection>
         make(const std::shared_ptr<spdlog::logger> logger, stream&& ws, const std::string& agent_string)
         {
-            // We have to emulate make_shared here because the ctor is private
-            connection* me = nullptr;
-            try {
-                me = new connection{logger, std::move(ws), agent_string};
-                return std::shared_ptr<connection>{me};
-            }
-            catch (...) {
-                delete me;
-                throw;
-            }
+            // Note: We can't use std::make_shared() because the ctor is private. The shared pointer deletes the
+            //       connection itself if its own construction fails.
+            return std::shared_ptr<connection>{ new connection{logger, std::move(ws), agent_string} };
         }
 
         /**
