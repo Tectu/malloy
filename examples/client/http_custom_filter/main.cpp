@@ -16,7 +16,11 @@ struct response_filter
     std::variant<boost::beast::http::string_body, boost::beast::http::file_body>
     body_for(const header_type& header) const
     {
-		return boost::beast::http::file_body{};
+        // Download the page to disk. Anything else (eg. an error page) is kept in memory.
+        if (header.result() == boost::beast::http::status::ok)
+            return boost::beast::http::file_body{};
+
+        return boost::beast::http::string_body{};
 	}
 
 	void
@@ -51,17 +55,22 @@ example()
         "http://www.google.com",
         response_filter{ }
     );
-    if (!resp)
-		spdlog::error("error: {}", resp.error().message());
+    if (!resp) {
+        spdlog::error("error: {}", resp.error().message());
+        co_return;
+    }
 
     // Show result
-    // ToDo: Make this work again (broken since change from callback to coroutine)
-#if 0
-    if constexpr (std::same_as<std::decay_t<decltype(*resp)>, malloy::http::response<boost::beast::http::string_body>>)
-        std::cout << *resp << std::endl;
-    else
-        std::cout << "Downloaded webpage to: " << download_path << std::endl;
-#endif
+    // Note: The response is a variant of the bodies the filter may select.
+    std::visit(
+        []<typename Body>(const malloy::http::response<Body>& r) {
+            if constexpr (std::same_as<Body, boost::beast::http::string_body>)
+                std::cout << r << std::endl;
+            else
+                std::cout << "Downloaded webpage to: " << download_path << std::endl;
+        },
+        *resp
+    );
 }
 
 // Include main() which will invoke the example() coroutine
