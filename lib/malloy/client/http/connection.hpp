@@ -96,21 +96,29 @@ namespace malloy::client::http
             if (const auto ec = co_await derived().hook_connected(); ec)
                 co_return std::unexpected(ec);
 
-            // Send the HTTP request to the remote host
-            set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
-            malloy::error_code ec_write;
-            co_await boost::beast::http::async_write(derived().stream(), req, boost::asio::redirect_error(boost::asio::use_awaitable, ec_write));
-            if (ec_write)
-                co_return std::unexpected(ec_write);
+            // Send the HTTP request to the remote host, piece by piece.
+            // The timeout applies to each piece rather than to the entire request: A large body or a slow connection
+            // may take its time, what counts is that the server keeps receiving.
+            boost::beast::http::request_serializer<ReqBody> serializer{ req };
+            while (!serializer.is_done()) {
+                set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+
+                malloy::error_code ec_write;
+                co_await boost::beast::http::async_write_some(derived().stream(), serializer, boost::asio::redirect_error(boost::asio::use_awaitable, ec_write));
+                if (ec_write)
+                    co_return std::unexpected(ec_write);
+            }
 
             // The response to a HEAD request never has a body, whatever its header fields say
             if (req.method() == malloy::http::method::head)
                 m_parser.skip(true);
 
             // Read the response header
+            // Note: The timeout is how long the server may take to start responding.
             // Note: The buffer is shared with reading the body as it may hold (part of) the body already.
             boost::beast::flat_buffer buffer;
             malloy::error_code ec_header;
+            set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
             co_await boost::beast::http::async_read_header(
                 derived().stream(),
                 buffer,
@@ -129,15 +137,22 @@ namespace malloy::client::http
                     auto parser = std::make_shared<boost::beast::http::response_parser<body_t>>(std::move(m_parser));
                     filter.setup_body(parser->get().base(), parser->get().body());
 
-                    malloy::error_code ec_read;
-                    co_await boost::beast::http::async_read(
-                        derived().stream(),
-                        buffer,
-                        *parser,
-                        boost::asio::redirect_error(boost::asio::use_awaitable, ec_read)
-                    );
-                    if (ec_read)
-                        co_return std::unexpected(ec_read);
+                    // Read the body piece by piece.
+                    // Again, the timeout applies to each piece: What counts is that the server keeps sending.
+                    parser->eager(true);
+                    while (!parser->is_done()) {
+                        this->set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+
+                        malloy::error_code ec_read;
+                        co_await boost::beast::http::async_read_some(
+                            derived().stream(),
+                            buffer,
+                            *parser,
+                            boost::asio::redirect_error(boost::asio::use_awaitable, ec_read)
+                        );
+                        if (ec_read)
+                            co_return std::unexpected(ec_read);
+                    }
 
                     co_return malloy::http::response<body_t>{ parser->release() };
                 },
