@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace malloy::server
 {
@@ -55,6 +56,30 @@ namespace malloy::server
         matches(const req_header_t& req) const
         {
             return method == req.method();
+        }
+
+        /**
+         * Checks whether this endpoint is responsible for the resource of the specified request, whatever the method.
+         *
+         * @param req The request to check.
+         * @return Whether this endpoint is responsible for the resource.
+         */
+        [[nodiscard]]
+        virtual
+        bool
+        matches_resource(const req_header_t& req) const = 0;
+
+        /**
+         * The methods this endpoint handles.
+         *
+         * @return The methods.
+         */
+        [[nodiscard]]
+        virtual
+        std::vector<malloy::http::method>
+        methods() const
+        {
+            return { method };
         }
 
         /**

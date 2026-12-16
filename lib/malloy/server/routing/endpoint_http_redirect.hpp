@@ -17,9 +17,17 @@ namespace malloy::server
 
         [[nodiscard]]
         bool
-        matches(const req_header_t& head) const override
+        matches_resource(const req_header_t& head) const override
         {
             return malloy::http::resource_string(head) == resource_old;
+        }
+
+        // Redirects apply to every method
+        [[nodiscard]]
+        bool
+        matches(const req_header_t& head) const override
+        {
+            return matches_resource(head);
         }
 
         [[nodiscard]]

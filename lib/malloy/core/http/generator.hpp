@@ -7,6 +7,7 @@
 #include "utils.hpp"
 
 #include <filesystem>
+#include <span>
 #include <string_view>
 #include <variant>
 
@@ -90,6 +91,17 @@ namespace malloy::http
         static
         response<>
         not_found(std::string_view resource);
+
+        /**
+         * Construct a 405 error.
+         *
+         * @param allowed The methods which are allowed for the resource (sent in the Allow header field).
+         * @return The response.
+         */
+        [[nodiscard]]
+        static
+        response<>
+        method_not_allowed(std::span<const method> allowed);
 
         /**
          * Construct a 500 error.

@@ -26,6 +26,7 @@
 #include <boost/beast/version.hpp>
 #include <spdlog/logger.h>
 
+#include <algorithm>
 #include <concepts>
 #include <exception>
 #include <filesystem>
@@ -704,8 +705,30 @@ namespace malloy::server
                 co_return;
             }
 
-            // If we end up where we have no meaningful way of handling this request
-            auto resp = malloy::http::generator::bad_request("unknown request");
+            // Nobody handles this request. Tell the client whether it's the resource or just the method.
+            std::vector<method_type> allowed;
+            for (const auto& endpoint : *m_endpoints_http) {
+                if (!endpoint->matches_resource(header))
+                    continue;
+
+                for (const auto method : endpoint->methods()) {
+                    if (method != method_type::unknown && std::ranges::find(allowed, method) == std::end(allowed))
+                        allowed.emplace_back(method);
+                }
+            }
+
+            // Unknown resource
+            if (allowed.empty()) {
+                auto resp = malloy::http::generator::not_found(malloy::http::resource_string(header));
+                co_await detail::send_response(header, std::move(resp), connection, *m_server_str);
+                co_return;
+            }
+
+            // Known resource, wrong method
+            // Note: GET routes serve HEAD requests too.
+            if (std::ranges::find(allowed, method_type::get) != std::end(allowed) && std::ranges::find(allowed, method_type::head) == std::end(allowed))
+                allowed.emplace_back(method_type::head);
+            auto resp = malloy::http::generator::method_not_allowed(allowed);
             co_await detail::send_response(header, std::move(resp), connection, *m_server_str);
         }
 

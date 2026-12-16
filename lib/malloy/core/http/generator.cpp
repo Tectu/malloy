@@ -47,6 +47,24 @@ generator::not_found(std::string_view resource)
 }
 
 response<>
+generator::method_not_allowed(const std::span<const method> allowed)
+{
+    std::string methods;
+    for (const auto m : allowed) {
+        if (!methods.empty())
+            methods += ", ";
+        methods += boost::beast::http::to_string(m);
+    }
+
+    response res(status::method_not_allowed);
+    res.set(field::content_type, "text/plain; charset=utf-8");
+    res.set(field::allow, methods);
+    res.body() = "The method is not allowed for this resource.";
+
+    return res;
+}
+
+response<>
 generator::server_error(std::string_view what)
 {
     response res(status::internal_server_error);

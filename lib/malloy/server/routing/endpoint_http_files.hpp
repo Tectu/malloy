@@ -6,6 +6,7 @@
 #include "../../core/type_traits.hpp"
 
 #include <filesystem>
+#include <vector>
 
 namespace malloy::server
 {
@@ -31,13 +32,27 @@ namespace malloy::server
 
         [[nodiscard]]
         bool
+        matches_resource(const req_header_t& head) const override
+        {
+            return malloy::http::resource_string(head).starts_with(resource_base);
+        }
+
+        [[nodiscard]]
+        std::vector<malloy::http::method>
+        methods() const override
+        {
+            return { malloy::http::method::get, malloy::http::method::head };
+        }
+
+        [[nodiscard]]
+        bool
         matches(const req_header_t& head) const override
         {
             // Only serve files for GET & HEAD requests
             if (head.method() != malloy::http::method::get && head.method() != malloy::http::method::head)
                 return false;
 
-            return malloy::http::resource_string(head).starts_with(resource_base);
+            return matches_resource(head);
         }
 
         [[nodiscard]]

@@ -16,14 +16,6 @@
 
 namespace malloy::server
 {
-    struct resource_matcher
-    {
-        [[nodiscard]]
-        virtual
-        bool
-        matches_resource(const boost::beast::http::request_header<>& req) const = 0;
-    };
-
     /**
      * An HTTP endpoint matching the resource with a regex.
      *
@@ -34,7 +26,7 @@ namespace malloy::server
      */
     template<typename Response, concepts::request_filter Handler, bool WantsCapture, bool Awaitable = false>
     class endpoint_http_regex :
-        public endpoint_http, public resource_matcher
+        public endpoint_http
     {
     public:
         template<typename Derived>

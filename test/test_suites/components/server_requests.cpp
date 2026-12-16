@@ -125,7 +125,7 @@ TEST_SUITE("server - requests")
         // Send the body separately so that it's not already in the buffer when the header gets parsed
         const auto resp = raw_request(port, req, smuggled);
         CHECK_EQ(count_responses(resp), 1);
-        CHECK(resp.starts_with("HTTP/1.1 400"));
+        CHECK(resp.starts_with("HTTP/1.1 404"));
     }
 
     TEST_CASE("pipelined requests are all handled")
@@ -604,8 +604,63 @@ TEST_SUITE("server - requests")
 
         SUBCASE("only GET routes")
         {
-            CHECK_FALSE(head("/post").starts_with("HTTP/1.1 200"));
+            CHECK(head("/post").starts_with("HTTP/1.1 405"));
         }
+    }
+
+    TEST_CASE("requests nobody handles")
+    {
+        constexpr std::uint16_t port = 25162;
+
+        const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-unhandled";
+        std::filesystem::create_directories(doc_root);
+        std::ofstream{ doc_root / "file.txt" } << "file";
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/get", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        ctx.router().add(malloy::http::method::post, "/multiple", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        ctx.router().add(malloy::http::method::put, "/multiple", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        ctx.router().add_file_serving("/files", doc_root);
+        auto session = start(std::move(ctx));
+
+        const auto request = [](const std::string_view method, const std::string_view target) {
+            return raw_request(port, std::string{ method } + " " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("unknown resource")
+        {
+            CHECK(request("GET", "/unknown").starts_with("HTTP/1.1 404"));
+            CHECK(request("POST", "/unknown").starts_with("HTTP/1.1 404"));
+        }
+
+        SUBCASE("wrong method")
+        {
+            const auto resp = request("POST", "/get");
+            CHECK(resp.starts_with("HTTP/1.1 405"));
+            CHECK_NE(resp.find("Allow: GET, HEAD\r\n"), std::string::npos);
+        }
+
+        SUBCASE("wrong method, multiple routes")
+        {
+            const auto resp = request("GET", "/multiple?foo=bar");
+            CHECK(resp.starts_with("HTTP/1.1 405"));
+            CHECK_NE(resp.find("Allow: POST, PUT\r\n"), std::string::npos);
+        }
+
+        SUBCASE("wrong method, file serving location")
+        {
+            const auto resp = request("DELETE", "/files/file.txt");
+            CHECK(resp.starts_with("HTTP/1.1 405"));
+            CHECK_NE(resp.find("Allow: GET, HEAD\r\n"), std::string::npos);
+        }
+
+        std::filesystem::remove_all(doc_root);
     }
 
     TEST_CASE("file serving")
@@ -876,7 +931,7 @@ TEST_SUITE("server - requests")
         boost::system::error_code ec;
         boost::asio::read(socket, boost::asio::dynamic_buffer(resp), ec);
         CHECK_EQ(ec, boost::asio::error::eof);
-        CHECK(resp.starts_with("HTTP/1.1 400"));
+        CHECK(resp.starts_with("HTTP/1.1 404"));
 
         // Send the body afterwards. If the server closed its socket already, its TCP stack answers with a reset. On some
         // platforms (eg. Windows) a reset makes the client discard any response it already received but not yet read.

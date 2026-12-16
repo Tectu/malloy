@@ -125,12 +125,11 @@ router::add_preflight(const std::string_view target, http::preflight_config cfg)
         target,
         [cfg = std::move(cfg), endpts = m_endpoints_http.get()](const auto& req) {    // Don't capture `this` as the router might get moved
             // Look for matching endpoints
+            // Note: Only the ones bound to a method (routes), not file serving locations or redirects.
             std::vector<const endpoint_http*> endpoints;
             for (const auto& endpt : *endpts) {
-                const auto* matcher = dynamic_cast<const resource_matcher*>(endpt.get());
-                if (matcher && matcher->matches_resource(req)) {
+                if (endpt->method != malloy::http::method::unknown && endpt->matches_resource(req))
                     endpoints.emplace_back(endpt.get());
-                }
             }
 
             // Assemble list of methods
