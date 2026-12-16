@@ -131,7 +131,8 @@ malloy::server::http::detect_and_run(
         boost::asio::as_tuple(boost::asio::use_awaitable)
     );
     if (ec) {
-        logger->critical("connection type detection error: {}", ec.message());
+        // Note: This is nothing unusual, it's just a client which connected and went away again (or never sent anything)
+        logger->debug("connection type detection error: {}", ec.message());
         co_return;
     }
 
