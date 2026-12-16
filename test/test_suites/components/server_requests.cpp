@@ -671,6 +671,52 @@ TEST_SUITE("server - requests")
         }
     }
 
+    TEST_CASE("preflight")
+    {
+        constexpr std::uint16_t port = 25176;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/foo", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        ctx.router().add(malloy::http::method::post, "/foo", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        ctx.router().add(malloy::http::method::delete_, "/bar", [](auto&&) {
+            return malloy::http::generator::ok();
+        });
+        {
+            ms::http::preflight_config cfg;
+            cfg.origin = "http://example.com";
+            ctx.router().add_preflight("/foo", cfg);
+
+            cfg.allow_headers = "Content-Type, Authorization";
+            ctx.router().add_preflight("/bar", cfg);
+        }
+        auto session = start(std::move(ctx));
+
+        const auto options = [](const std::string_view target) {
+            return raw_request(port, "OPTIONS " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("origin and methods of the resource")
+        {
+            const auto resp = options("/foo");
+            REQUIRE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_NE(resp.find("Access-Control-Allow-Origin: http://example.com\r\n"), std::string::npos);
+            CHECK_NE(resp.find("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"), std::string::npos);
+            CHECK_EQ(resp.find("Access-Control-Allow-Headers"), std::string::npos);
+        }
+
+        SUBCASE("allowed header fields")
+        {
+            const auto resp = options("/bar");
+            REQUIRE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_NE(resp.find("Access-Control-Allow-Methods: DELETE, OPTIONS\r\n"), std::string::npos);
+            CHECK_NE(resp.find("Access-Control-Allow-Headers: Content-Type, Authorization\r\n"), std::string::npos);
+        }
+    }
+
     TEST_CASE("requests nobody handles")
     {
         constexpr std::uint16_t port = 25162;

@@ -49,6 +49,7 @@ int main()
         // Add a preflight for the above endpoints
         preflight_config preflight_cfg;
         preflight_cfg.origin = "http://127.0.0.1:8080";
+        preflight_cfg.allow_headers = "Content-Type";     // Allows eg. posting JSON
         router.add_preflight("/foo", preflight_cfg);
     }
 
