@@ -759,6 +759,34 @@ TEST_SUITE("server - requests")
         std::filesystem::remove_all(doc_root);
     }
 
+    TEST_CASE("file serving location only matches entire path segments")
+    {
+        constexpr std::uint16_t port = 25170;
+
+        const auto doc_root = std::filesystem::temp_directory_path() / "malloy-test-file-serving-location";
+        std::filesystem::remove_all(doc_root);
+        std::filesystem::create_directories(doc_root / "ystem");
+        std::ofstream{ doc_root / "file.txt" } << "file content";
+        std::ofstream{ doc_root / "ystem" / "file.txt" } << "other content";
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_file_serving("/files", doc_root);
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        CHECK(get("/files/file.txt").ends_with("file content"));
+        CHECK(get("/files/ystem/file.txt").ends_with("other content"));
+
+        // Not below "/files"
+        CHECK(get("/filesystem/file.txt").starts_with("HTTP/1.1 404"));
+        CHECK(get("/filesfile.txt").starts_with("HTTP/1.1 404"));
+
+        std::filesystem::remove_all(doc_root);
+    }
+
     TEST_CASE("sub-router matching")
     {
         constexpr std::uint16_t port = 25140;

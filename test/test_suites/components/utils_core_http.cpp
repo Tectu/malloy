@@ -40,6 +40,26 @@ TEST_SUITE("components - utils - core - http")
     }
 }
 
+TEST_SUITE("components - core - utils - http - resource prefix")
+{
+    using malloy::http::is_resource_prefix;
+
+    TEST_CASE("is_resource_prefix()")
+    {
+        CHECK(is_resource_prefix("/foo", "/foo"));
+        CHECK(is_resource_prefix("/foo/", "/foo"));
+        CHECK(is_resource_prefix("/foo/bar", "/foo"));
+        CHECK(is_resource_prefix("/foo/bar", "/foo/"));
+        CHECK(is_resource_prefix("/foo", "/"));
+        CHECK(is_resource_prefix("/", "/"));
+
+        CHECK_FALSE(is_resource_prefix("/foobar", "/foo"));
+        CHECK_FALSE(is_resource_prefix("/foo", "/foo/"));
+        CHECK_FALSE(is_resource_prefix("/bar/foo", "/foo"));
+        CHECK_FALSE(is_resource_prefix("/fo", "/foo"));
+    }
+}
+
 TEST_SUITE("components - core - utils - http - header parameters")
 {
     using malloy::http::header_parameter;

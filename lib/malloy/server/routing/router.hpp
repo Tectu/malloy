@@ -612,14 +612,7 @@ namespace malloy::server
             std::pair<std::string_view, router*> ret{ { }, nullptr };
 
             for (const auto& [resource_base, sub_router] : m_sub_routers) {
-                if (!resource.starts_with(resource_base))
-                    continue;
-
-                const bool segment_boundary =
-                    resource.size() == resource_base.size() ||
-                    resource_base.ends_with('/') ||
-                    resource[resource_base.size()] == '/';
-                if (!segment_boundary)
+                if (!malloy::http::is_resource_prefix(resource, resource_base))
                     continue;
 
                 if (!ret.second || resource_base.size() > ret.first.size())

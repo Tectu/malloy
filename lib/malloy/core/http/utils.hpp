@@ -108,6 +108,30 @@ namespace malloy::http
     }
 
     /**
+     * Checks whether a resource is located at or below a resource base.
+     *
+     * @details A resource base only matches entire path segments: "/foo" is the base of "/foo" and "/foo/bar" but not
+     *          of "/foobar".
+     *
+     * @param resource The resource.
+     * @param resource_base The resource base.
+     * @return Whether the resource is located at or below the resource base.
+     */
+    [[nodiscard]]
+    constexpr
+    bool
+    is_resource_prefix(const std::string_view resource, const std::string_view resource_base) noexcept
+    {
+        if (!resource.starts_with(resource_base))
+            return false;
+
+        return
+            resource.size() == resource_base.size() ||
+            resource_base.ends_with('/') ||
+            resource[resource_base.size()] == '/';
+    }
+
+    /**
      * Assemble the value of the Host header field.
      *
      * @param host The host name or IP address. An IPv6 address gets enclosed in brackets (if it isn't already).

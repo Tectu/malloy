@@ -34,7 +34,8 @@ namespace malloy::server
         bool
         matches_resource(const req_header_t& head) const override
         {
-            return malloy::http::resource_string(head).starts_with(resource_base);
+            // Note: Only entire path segments match. A location "/files" is not responsible for "/filesystem".
+            return malloy::http::is_resource_prefix(malloy::http::resource_string(head), resource_base);
         }
 
         [[nodiscard]]
