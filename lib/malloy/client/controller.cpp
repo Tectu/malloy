@@ -4,7 +4,8 @@
     #include <boost/certify/extensions.hpp>
     #include <boost/certify/https_verification.hpp>
 #endif
-#include <fmt/format.h>
+
+#include <format>
 
 using namespace malloy::client;
 
@@ -47,7 +48,7 @@ controller::controller(config cfg) :
         boost::system::error_code ec;
         m_tls_ctx->load_verify_file(file.string(), ec);
         if (ec)
-            return std::unexpected(fmt::format("could not load CA file '{}': {}", file.string(), ec.message()));
+            return std::unexpected(std::format("could not load CA file '{}': {}", file.string(), ec.message()));
 
         return { };
     }
@@ -61,7 +62,7 @@ controller::controller(config cfg) :
         boost::system::error_code ec;
         m_tls_ctx->add_certificate_authority(malloy::buffer(contents), ec);
         if (ec)
-            return std::unexpected(fmt::format("could not add CA: {}", ec.message()));
+            return std::unexpected(std::format("could not add CA: {}", ec.message()));
 
         return { };
     }

@@ -9,10 +9,10 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
-#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <format>
 #include <memory>
 
 namespace malloy::examples::ws
@@ -80,7 +80,7 @@ namespace malloy::examples::ws
         boost::asio::steady_timer timer{ conn->get_executor() };
         for (int i = 0; i < count; i++) {
             // Send a message
-            const auto bytes_written = co_await conn->send(fmt::format("i = {}", i));
+            const auto bytes_written = co_await conn->send(std::format("i = {}", i));
             if (!bytes_written) {
                 spdlog::error("Uh oh, I couldn't write: '{}'", bytes_written.error().message());
                 co_return;

@@ -5,9 +5,9 @@
 #include "../../core/http/generator.hpp"
 
 #include <boost/beast/core/string.hpp>
-#include <fmt/format.h>
 
 #include <algorithm>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -140,7 +140,7 @@ namespace malloy::server::http::auth
         void
         rebuild_www_auth_txt()
         {
-            m_www_auth = fmt::format(R"(Basic realm="{}", charset="{}")", m_realm, m_charset);
+            m_www_auth = std::format(R"(Basic realm="{}", charset="{}")", m_realm, m_charset);
         }
 
         response_type

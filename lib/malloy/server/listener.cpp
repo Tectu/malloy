@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <exception>
+#include <format>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -183,7 +184,7 @@ listener::accept_loop()
 
         // Setup connection logger
         auto connection_logger = m_connection_logger->clone(
-            fmt::format(
+            std::format(
                 "{}:{}",
                 remote.address().to_string(),
                 remote.port()

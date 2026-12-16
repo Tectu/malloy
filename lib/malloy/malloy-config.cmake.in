@@ -4,7 +4,6 @@ include(CMakeFindDependencyMacro)
 set(MALLOY_DEPENDENCY_OPENSSL @MALLOY_DEPENDENCY_OPENSSL@)
 
 # Include dependencies
-find_dependency(fmt REQUIRED)
 find_dependency(spdlog REQUIRED)
 find_dependency(
     Boost

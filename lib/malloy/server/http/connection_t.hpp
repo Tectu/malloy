@@ -46,7 +46,7 @@ namespace malloy
     log(
         const server::http::connection_t& conn,
         spdlog::level::level_enum level,
-        fmt::format_string<Args...> fmt,
+        spdlog::format_string_t<Args...> fmt,
         Args&&... args
     )
     {

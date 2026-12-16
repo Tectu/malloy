@@ -929,7 +929,6 @@ namespace malloy::server
         /**
          * Adds a message to the log or throws an exception if no logger is available.
          *
-         * @tparam FormatString
          * @tparam Args
          * @param exception
          * @param level
@@ -937,17 +936,17 @@ namespace malloy::server
          * @param args
          * @return
          */
-        template<typename FormatString, typename... Args>
+        template<typename... Args>
         bool
         log_or_throw(
             const std::exception& exception,
             const spdlog::level::level_enum level,
-            const FormatString& fmt,
+            spdlog::format_string_t<Args...> fmt,
             Args&&... args
         )
         {
             if (m_logger) {
-                m_logger->log(level, fmt::runtime(fmt), std::forward<Args>(args)...);
+                m_logger->log(level, fmt, std::forward<Args>(args)...);
                 return false;
             }
 
