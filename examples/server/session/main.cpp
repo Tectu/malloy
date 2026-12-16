@@ -24,7 +24,10 @@ int main()
 
     // Create the session manager
     auto session_storage = std::make_shared<malloy::http::sessions::storage_memory>();
-    auto session_manager = std::make_shared<malloy::http::sessions::manager>(session_storage);
+
+    // Note: Without a maximum lifetime and a maximum number of sessions, every client that drops its cookie leaves a
+    //       session behind forever.
+    auto session_manager = std::make_shared<malloy::http::sessions::manager>(session_storage, 30min, 10'000);
 
     // Create the router
     auto& router = c.router();

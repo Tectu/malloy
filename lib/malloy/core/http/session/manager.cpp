@@ -95,7 +95,7 @@ manager::start(const request<>& req, response<>& resp)
         // session cookie on every response (as subsequent calls to this function will
         // pass this branch
         if (session)
-            resp.add_cookie(session->generate_cookie(cookie_name));
+            resp.add_cookie(session->generate_cookie(cookie_name, cookie_secure));
     }
 
     return session;
@@ -115,7 +115,7 @@ manager::regenerate(const request<>& req, response<>& resp)
 
         if (const auto& ses_id = get_id(req); ses_id.has_value()) {
             if (auto session = m_storage->regenerate(ses_id.value(), generate_id()); session) {
-                resp.add_cookie(session->generate_cookie(cookie_name));
+                resp.add_cookie(session->generate_cookie(cookie_name, cookie_secure));
                 return session;
             }
         }
@@ -143,7 +143,10 @@ manager::destroy(const request<>& req, response<>& resp)
     m_storage->destroy(std::string{ ses_id.value() });
 
     // Send back an invalid/expired cookie
+    // Note: A client only replaces the session cookie if the path is the same
     cookie_clear c(cookie_name);
+    c.path = "/";
+    c.secure = cookie_secure;
     resp.add_cookie(c);
 }
 

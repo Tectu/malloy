@@ -24,9 +24,22 @@ namespace malloy::http::sessions
         constexpr static const char* cookie_name = "sessionId";
 
         /**
+         * Whether clients may only send the session cookie over encrypted connections (`Secure` attribute).
+         *
+         * @note Only turn this off for an application which is served over plain HTTP. Clients would not send the cookie
+         *       back otherwise and every request would start a new session.
+         * @note Set this before the manager gets used.
+         */
+        bool cookie_secure = true;
+
+        /**
          * Constructor.
          *
          * This will throw `std::invalid_argument` if no valid storage is provided.
+         *
+         * @note By default sessions never expire and there is no limit to their number. Set both if sessions get started
+         *       by requests of clients which are not authenticated yet: Every such request without session cookie
+         *       creates a session.
          *
          * @details If a maximum lifetime is set, sessions which have not been accessed for longer than that are destroyed automatically
          *          (lazily from within get() and start(), at most once per second).

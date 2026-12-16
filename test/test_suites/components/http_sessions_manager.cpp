@@ -35,6 +35,48 @@ TEST_SUITE("components - http - sessions - manager")
         CHECK_EQ(ids.size(), 100);
     }
 
+    TEST_CASE("session cookie")
+    {
+        manager mgr{ std::make_shared<storage_memory>() };
+
+        const auto start = [&mgr] {
+            malloy::http::request<> req;
+            malloy::http::response<> resp;
+            const auto ses = mgr.start(req, resp);
+            REQUIRE(ses);
+
+            return std::pair{ ses->id(), std::string{ std::string_view{ resp[malloy::http::field::set_cookie] } } };
+        };
+
+        SUBCASE("applies to the entire site")
+        {
+            const auto [id, cookie] = start();
+
+            CHECK_EQ(cookie, "sessionId=" + id + ";Path=/;SameSite=Strict;Secure;HttpOnly;");
+        }
+
+        SUBCASE("plain HTTP")
+        {
+            mgr.cookie_secure = false;
+            const auto [id, cookie] = start();
+
+            CHECK_EQ(cookie, "sessionId=" + id + ";Path=/;SameSite=Strict;HttpOnly;");
+        }
+
+        SUBCASE("destroying a session clears the cookie of the same path")
+        {
+            const auto [id, cookie] = start();
+
+            malloy::http::request<> req;
+            req.set(malloy::http::field::cookie, "sessionId=" + id);
+            malloy::http::response<> resp;
+            mgr.destroy(req, resp);
+
+            CHECK_FALSE(mgr.is_valid(id));
+            CHECK_EQ(resp[malloy::http::field::set_cookie], "sessionId=;Expires=Thu, 01 Jan 1970 00:00:00 GMT;Path=/;SameSite=Strict;Secure;HttpOnly;");
+        }
+    }
+
     TEST_CASE("concurrent access")
     {
         manager mgr{ std::make_shared<storage_memory>() };

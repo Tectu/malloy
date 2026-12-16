@@ -158,12 +158,16 @@ namespace malloy::http::sessions
         /**
          * Generates a session cookie for this session.
          *
+         * @details The cookie applies to the entire site (path "/"). Without a path, a client would only send it back
+         *          for resources below the one that happened to start the session.
+         *
          * @param cookie_name The cookie name.
+         * @param secure Whether the client may only send the cookie over encrypted connections.
          * @return The session cookie.
          */
         [[nodiscard]]
         cookie
-        generate_cookie(std::string cookie_name) const
+        generate_cookie(std::string cookie_name, const bool secure = true) const
         {
             return cookie {
                 .name = std::move(cookie_name),
@@ -171,8 +175,8 @@ namespace malloy::http::sessions
                 .max_age = { },
                 .expires = "",
                 .domain = "",
-                .path = "",
-                .secure = true,
+                .path = "/",
+                .secure = secure,
                 .http_only = true,
                 .same_site = cookie::same_site_t::strict,
             };
