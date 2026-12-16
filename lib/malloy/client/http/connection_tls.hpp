@@ -6,6 +6,8 @@
 
 #include <boost/beast/ssl/ssl_stream.hpp>
 
+#include <chrono>
+
 namespace malloy::client::http
 {
 
@@ -24,9 +26,10 @@ namespace malloy::client::http
             std::shared_ptr<spdlog::logger> logger,
             boost::asio::io_context& io_ctx,
             boost::asio::ssl::context& tls_ctx,
-            const std::uint64_t body_limit
+            const std::uint64_t body_limit,
+            const std::chrono::seconds timeout
         ) :
-            parent_t(std::move(logger), body_limit),
+            parent_t(std::move(logger), body_limit, timeout),
             m_stream(boost::asio::make_strand(io_ctx), tls_ctx)     // ToDo: make_strand() necessary since we're using coroutines?
         {
         }
@@ -44,7 +47,7 @@ namespace malloy::client::http
         hook_connected()
         {
             // Perform the TLS handshake
-            parent_t::set_stream_timeout(std::chrono::seconds(30));  // ToDo: Do not hard-code!
+            parent_t::set_stream_timeout();
             malloy::error_code ec;
             co_await m_stream.async_handshake(boost::asio::ssl::stream_base::client, boost::asio::redirect_error(boost::asio::use_awaitable, ec));
             co_return ec;
@@ -56,7 +59,7 @@ namespace malloy::client::http
         {
             // Let the server know that we're done (close_notify). Errors are expected here (eg. the server just closes the
             // connection) and we got the response anyway.
-            parent_t::set_stream_timeout(std::chrono::seconds(30));  // ToDo: Do not hard-code!
+            parent_t::set_stream_timeout();
             malloy::error_code ec;
             co_await m_stream.async_shutdown(boost::asio::redirect_error(boost::asio::use_awaitable, ec));
         }

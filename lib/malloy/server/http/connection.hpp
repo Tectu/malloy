@@ -95,7 +95,7 @@ namespace malloy::server::http
                 malloy::error_code ec;
                 parser.eager(true);
                 while (!parser.is_done()) {
-                    boost::beast::get_lowest_layer(conn.derived().stream()).expires_after(std::chrono::seconds(30));
+                    boost::beast::get_lowest_layer(conn.derived().stream()).expires_after(conn.cfg.timeout);
 
                     const auto [read_ec, bytes_transferred] = co_await boost::beast::http::async_read_some(
                         conn.derived().m_stream,
@@ -283,7 +283,7 @@ namespace malloy::server::http
                 m_response_written = false;
 
                 // Set the timeout.
-                boost::beast::get_lowest_layer(derived().stream()).expires_after(std::chrono::seconds(30));
+                boost::beast::get_lowest_layer(derived().stream()).expires_after(cfg.timeout);
 
                 // Read a request using the parser-oriented interface
                 const auto [ec, bytes_transferred] = co_await boost::beast::http::async_read_header(
@@ -410,7 +410,7 @@ namespace malloy::server::http
             malloy::error_code ec;
             std::size_t bytes_transferred = 0;
             while (!serializer.is_done()) {
-                boost::beast::get_lowest_layer(derived().stream()).expires_after(std::chrono::seconds(30));
+                boost::beast::get_lowest_layer(derived().stream()).expires_after(cfg.timeout);
 
                 const auto [write_ec, bytes_written] = co_await boost::beast::http::async_write_some(
                     derived().m_stream,

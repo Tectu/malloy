@@ -4,6 +4,8 @@
 #include "../../core/awaitable.hpp"
 #include "../../core/tcp/stream.hpp"
 
+#include <chrono>
+
 namespace malloy::client::http
 {
 
@@ -18,8 +20,8 @@ namespace malloy::client::http
         using parent_t = connection<connection_plain<ConnArgs...>, ConnArgs...>;
 
     public:
-        connection_plain(std::shared_ptr<spdlog::logger> logger, boost::asio::io_context& io_ctx, const std::uint64_t body_limit) :
-            parent_t(std::move(logger), body_limit),
+        connection_plain(std::shared_ptr<spdlog::logger> logger, boost::asio::io_context& io_ctx, const std::uint64_t body_limit, const std::chrono::seconds timeout) :
+            parent_t(std::move(logger), body_limit, timeout),
             m_stream(boost::asio::make_strand(io_ctx))      // ToDo: make_strand() necessary since we're using coroutines?
         {
         }

@@ -28,6 +28,7 @@
 #include <boost/asio/use_future.hpp>
 #include <spdlog/logger.h>
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -104,6 +105,15 @@ namespace malloy::client
              * The maximum allowed response body size in bytes.
              */
             std::uint64_t body_limit = 100'000'000;
+
+            /**
+             * How long to wait for a server while making an HTTP request. Must be positive.
+             *
+             * @details A request fails if connecting takes longer than this, if the server doesn't start to respond within
+             *          this time or if it stops receiving the request or sending the response for this long. It does not
+             *          limit how long a request takes in total.
+             */
+            std::chrono::seconds timeout{ 30 };
         };
 
         /**
@@ -437,7 +447,8 @@ namespace malloy::client
                     m_cfg.logger->clone(m_cfg.logger->name() + " | HTTPS connection"),
                     *m_ioc,
                     *m_tls_ctx,
-                    m_cfg.body_limit
+                    m_cfg.body_limit,
+                    m_cfg.timeout
                 );
 
                 // Set the hostname for SNI (many hosts need this to handshake successfully) and the certificate verification
@@ -453,7 +464,8 @@ namespace malloy::client
                 auto conn = std::make_shared<http::connection_plain<Body, Filter>>(
                     m_cfg.logger->clone(m_cfg.logger->name() + " | HTTP connection"),
                     *m_ioc,
-                    m_cfg.body_limit
+                    m_cfg.body_limit,
+                    m_cfg.timeout
                 );
 
                 // Run

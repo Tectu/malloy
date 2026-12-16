@@ -60,7 +60,7 @@ namespace malloy::server::http
         hook_start()
         {
             // Set the timeout.
-            boost::beast::get_lowest_layer(m_stream).expires_after(std::chrono::seconds(30));
+            boost::beast::get_lowest_layer(m_stream).expires_after(cfg.timeout);
 
             // Perform the SSL handshake
             // Note, this is the buffered version of the handshake.
@@ -84,7 +84,7 @@ namespace malloy::server::http
         hook_close()
         {
             // Set the timeout.
-            boost::beast::get_lowest_layer(m_stream).expires_after(std::chrono::seconds(30));
+            boost::beast::get_lowest_layer(m_stream).expires_after(cfg.timeout);
 
             // Perform the SSL shutdown
             // At this point the connection is closed gracefully, whatever the outcome

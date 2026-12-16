@@ -4,9 +4,18 @@
 #include <malloy/client/controller.hpp>
 #include <malloy/server/routing_context.hpp>
 
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read_until.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/asio/write.hpp>
+
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <variant>
 
 namespace mc = malloy::client;
@@ -73,6 +82,12 @@ namespace
             malloy::http::response<> resp{ malloy::http::status::ok };
             resp.body() = std::string{ std::string_view{ req[malloy::http::field::host] } };
             return resp;
+        });
+        ctx.router().add(malloy::http::method::get, "/slow", [](const auto&) -> malloy::awaitable<malloy::http::response<>> {
+            boost::asio::steady_timer timer{ co_await boost::asio::this_coro::executor, std::chrono::seconds{ 3 } };
+            co_await timer.async_wait(boost::asio::use_awaitable);
+
+            co_return malloy::http::generator::ok();
         });
         ctx.router().add(malloy::http::method::get, "/large", [](auto&&) {
             malloy::http::response<> resp{ malloy::http::status::ok };
@@ -161,6 +176,71 @@ TEST_SUITE("client - requests")
                 CHECK_EQ(resp.error(), boost::system::errc::invalid_argument);
             }
         });
+    }
+
+    TEST_CASE("timeout")
+    {
+        using namespace std::chrono_literals;
+
+        SUBCASE("server which does not respond in time")
+        {
+            co_spawn([]() -> malloy::awaitable<void> {
+                constexpr std::uint16_t port = 25174;
+
+                auto server_session = start(make_server(port));
+                auto cfg = client_config();
+                cfg.timeout = 1s;
+                mc::controller ctrl{ cfg };
+                auto client_session = start(ctrl);
+
+                const auto start_time = std::chrono::steady_clock::now();
+                const auto resp = co_await ctrl.http_request(url(port, "/slow"));
+                const auto elapsed = std::chrono::steady_clock::now() - start_time;
+
+                REQUIRE_FALSE(resp);
+                CHECK_EQ(resp.error(), boost::beast::error::timeout);
+                CHECK_GT(elapsed, 900ms);
+                CHECK_LT(elapsed, 2500ms);
+            });
+        }
+
+        SUBCASE("applies to each piece of a response body, not to the entire body")
+        {
+            constexpr std::uint16_t port = 25175;
+
+            // A server which takes longer than the timeout to send the entire response
+            boost::asio::io_context ioc;
+            boost::asio::ip::tcp::acceptor acceptor{ ioc, { boost::asio::ip::make_address(addr), port } };
+            std::jthread server{ [&acceptor] {
+                boost::asio::ip::tcp::socket socket{ acceptor.get_executor() };
+                acceptor.accept(socket);
+
+                std::string request;
+                boost::system::error_code ec;
+                boost::asio::read_until(socket, boost::asio::dynamic_buffer(request), "\r\n\r\n", ec);
+
+                boost::asio::write(socket, boost::asio::buffer(std::string_view{ "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n" }), ec);
+                for (int i = 0; i < 4; i++) {
+                    std::this_thread::sleep_for(400ms);
+                    boost::asio::write(socket, boost::asio::buffer(std::string_view{ "ab" }), ec);
+                }
+            } };
+
+            co_spawn([]() -> malloy::awaitable<void> {
+                auto cfg = client_config();
+                cfg.timeout = 1s;
+                mc::controller ctrl{ cfg };
+                auto client_session = start(ctrl);
+
+                const auto start_time = std::chrono::steady_clock::now();
+                const auto resp = co_await ctrl.http_request(url(port, "/"));
+                const auto elapsed = std::chrono::steady_clock::now() - start_time;
+
+                REQUIRE_MESSAGE(resp, resp.error().message());
+                CHECK_EQ(resp->body(), "abababab");
+                CHECK_GT(elapsed, 1500ms);
+            });
+        }
     }
 
     TEST_CASE("HEAD request")

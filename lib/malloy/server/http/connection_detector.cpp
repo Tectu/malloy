@@ -122,7 +122,7 @@ malloy::server::http::detect_and_run(
     boost::beast::flat_buffer buffer;
 
     // Set the timeout.
-    boost::beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(30));
+    boost::beast::get_lowest_layer(stream).expires_after(cfg.timeout);
 
     // Detect a TLS handshake
     [[maybe_unused]] const auto [ec, is_tls] = co_await boost::beast::async_detect_ssl(

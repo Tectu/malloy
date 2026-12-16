@@ -14,6 +14,7 @@
 #include <boost/beast/core.hpp>
 #include <spdlog/logger.h>
 
+#include <chrono>
 #include <coroutine>
 #include <future>
 #include <optional>
@@ -34,8 +35,9 @@ namespace malloy::client::http
     class connection
     {
     public:
-        connection(std::shared_ptr<spdlog::logger> logger, const std::uint64_t body_limit) :
-            m_logger(std::move(logger))
+        connection(std::shared_ptr<spdlog::logger> logger, const std::uint64_t body_limit, const std::chrono::seconds timeout) :
+            m_logger(std::move(logger)),
+            m_timeout{ timeout }
         {
             // Sanity check
             if (!m_logger)
@@ -87,7 +89,7 @@ namespace malloy::client::http
 
             // Make the connection on the IP address we get from a lookup
             malloy::error_code ec2;
-            set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+            set_stream_timeout();
             co_await boost::beast::get_lowest_layer(derived().stream()).async_connect(results, boost::asio::redirect_error(boost::asio::use_awaitable, ec2));
             if (ec2)
                 co_return std::unexpected(ec2);
@@ -101,7 +103,7 @@ namespace malloy::client::http
             // may take its time, what counts is that the server keeps receiving.
             boost::beast::http::request_serializer<ReqBody> serializer{ req };
             while (!serializer.is_done()) {
-                set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+                set_stream_timeout();
 
                 malloy::error_code ec_write;
                 co_await boost::beast::http::async_write_some(derived().stream(), serializer, boost::asio::redirect_error(boost::asio::use_awaitable, ec_write));
@@ -118,7 +120,7 @@ namespace malloy::client::http
             // Note: The buffer is shared with reading the body as it may hold (part of) the body already.
             boost::beast::flat_buffer buffer;
             malloy::error_code ec_header;
-            set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+            set_stream_timeout();
             co_await boost::beast::http::async_read_header(
                 derived().stream(),
                 buffer,
@@ -141,7 +143,7 @@ namespace malloy::client::http
                     // Again, the timeout applies to each piece: What counts is that the server keeps sending.
                     parser->eager(true);
                     while (!parser->is_done()) {
-                        this->set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+                        this->set_stream_timeout();
 
                         malloy::error_code ec_read;
                         co_await boost::beast::http::async_read_some(
@@ -166,7 +168,7 @@ namespace malloy::client::http
 
             // Gracefully close the socket
             malloy::error_code ec;
-            set_stream_timeout(std::chrono::seconds(30));   // ToDo: Don't hard-code
+            set_stream_timeout();
             // ToDo: This should be co_await too!
             boost::beast::get_lowest_layer(derived().stream()).socket().shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
 
@@ -184,17 +186,19 @@ namespace malloy::client::http
     protected:
         std::shared_ptr<spdlog::logger> m_logger;
 
-        template<typename Rep, typename Period>
+        /**
+         * (Re-)arm the timeout of the stream.
+         *
+         * @details The operations started from now on fail once the timeout expires.
+         */
         void
-        set_stream_timeout(const std::chrono::duration<Rep, Period> duration)
+        set_stream_timeout()
         {
-            // ToDo: Which one is correct?!?!
-
-            //derived().stream().expires_after(duration);
-            boost::beast::get_lowest_layer(derived().stream()).expires_after(duration);
+            boost::beast::get_lowest_layer(derived().stream()).expires_after(m_timeout);
         }
 
     private:
+        std::chrono::seconds m_timeout;
         boost::beast::http::response_parser<boost::beast::http::empty_body> m_parser;
 
         [[nodiscard]]

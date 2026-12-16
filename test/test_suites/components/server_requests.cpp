@@ -1020,6 +1020,77 @@ TEST_SUITE("server - requests")
         }
     }
 
+    TEST_CASE("timeout")
+    {
+        using namespace std::chrono_literals;
+
+        constexpr std::uint16_t port = 25173;
+
+        ms::routing_context::config cfg;
+        cfg.logger = spdlog::default_logger();
+        cfg.connection_logger = spdlog::default_logger();
+        cfg.interface = addr;
+        cfg.port = port;
+        cfg.timeout = 1s;
+
+        ms::routing_context ctx{cfg};
+        ctx.router().add(malloy::http::method::post, "/echo", [](const auto& req) {
+            return make_response(req.body());
+        });
+        auto session = start(std::move(ctx));
+
+        // Note: The stream has its own (longer) timeout so that the test can't hang
+        boost::asio::ip::tcp::iostream s;
+        s.expires_after(10s);
+        s.connect(addr, std::to_string(port));
+        REQUIRE(s);
+
+        const auto read_all = [&s] {
+            return std::string{ std::istreambuf_iterator<char>(s), { } };
+        };
+        const auto start_time = std::chrono::steady_clock::now();
+        const auto elapsed = [&start_time] {
+            return std::chrono::steady_clock::now() - start_time;
+        };
+
+        constexpr std::string_view header = "POST /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 8\r\n\r\n";
+
+        SUBCASE("applies to each piece of a request body, not to the entire body")
+        {
+            s << header;
+            s.flush();
+            for (int i = 0; i < 4; i++) {
+                std::this_thread::sleep_for(400ms);
+                s << "ab";
+                s.flush();
+            }
+
+            const auto resp = read_all();
+            CHECK_GT(elapsed(), 1500ms);
+            CHECK(resp.starts_with("HTTP/1.1 200"));
+            CHECK(resp.ends_with("\r\n\r\nabababab"));
+        }
+
+        SUBCASE("client which stops sending the request body gets dropped")
+        {
+            s << header << "abab";
+            s.flush();
+
+            const auto resp = read_all();
+            CHECK_GT(elapsed(), 900ms);
+            CHECK_LT(elapsed(), 5s);
+            CHECK_FALSE(resp.starts_with("HTTP/1.1 200"));
+        }
+
+        SUBCASE("client which does not send a request gets dropped")
+        {
+            const auto resp = read_all();
+            CHECK_GT(elapsed(), 900ms);
+            CHECK_LT(elapsed(), 5s);
+            CHECK(resp.empty());
+        }
+    }
+
     TEST_CASE("connection is closed if requested by client")
     {
         constexpr std::uint16_t port = 25144;

@@ -5,6 +5,7 @@
 #include "../server/listener.hpp"
 #include "../server/routing/router.hpp"
 
+#include <chrono>
 #include <memory>
 #include <filesystem>
 #include <string>
@@ -78,6 +79,15 @@ namespace malloy::server
              * Whether to also accept plain (non-TLS) connections if TLS is enabled.
              */
             bool allow_plain = false;
+
+            /**
+             * How long to wait for a client to send or receive something. Must be positive.
+             *
+             * @details A connection is closed if the client doesn't send a (complete) request header within this time,
+             *          or if it stops sending the request body or receiving the response for this long. It does not
+             *          limit how long a body takes in total.
+             */
+            std::chrono::seconds timeout{ 30 };
         };
 
         explicit routing_context(config cfg);
@@ -190,7 +200,8 @@ namespace malloy::server
                 http::connection_config{
                     .request_body_limit = ctrl.m_cfg.request_body_limit,
                     .agent_string = ctrl.m_cfg.agent_string,
-                    .allow_plain = ctrl.m_cfg.allow_plain
+                    .allow_plain = ctrl.m_cfg.allow_plain,
+                    .timeout = ctrl.m_cfg.timeout
                 }
             );
 
