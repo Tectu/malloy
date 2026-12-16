@@ -313,6 +313,8 @@ namespace malloy::server
         /**
          * Add a sub-router for a specific resource.
          *
+         * @note There can only be one sub-router per resource.
+         *
          * @param resource The resource base path for the sub-router.
          * @param sub_router The sub-router.
          * @return Whether adding the sub-router was successful.

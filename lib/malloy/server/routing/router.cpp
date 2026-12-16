@@ -77,6 +77,13 @@ router::add_subrouter(std::string resource, std::unique_ptr<router> sub_router)
         return false;
     }
 
+    // Sanity check resource: Only one sub-router each
+    if (m_sub_routers.contains(resource)) {
+        if (m_logger)
+            m_logger->error("a sub-router for \"{}\" exists already. not adding router.", resource);
+        return false;
+    }
+
     // Set the sub-router's logger
     if (m_logger)
         sub_router->set_logger(m_logger->clone(m_logger->name() + " | " + resource));

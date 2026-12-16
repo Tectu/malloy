@@ -126,6 +126,33 @@ TEST_SUITE("components - router")
         }
     }
 
+    TEST_CASE("add [sub-router]")
+    {
+        router r;
+
+        SUBCASE("valid")
+        {
+            CHECK(r.add_subrouter("/foo", router{ }));
+            CHECK(r.add_subrouter("/bar", std::make_unique<router>()));
+        }
+
+        SUBCASE("invalid [resource]")
+        {
+            CHECK_FALSE(r.add_subrouter("", router{ }));
+        }
+
+        SUBCASE("invalid [router]")
+        {
+            CHECK_FALSE(r.add_subrouter("/foo", std::unique_ptr<router>{ }));
+        }
+
+        SUBCASE("only one sub-router per resource")
+        {
+            CHECK(r.add_subrouter("/foo", router{ }));
+            CHECK_FALSE(r.add_subrouter("/foo", router{ }));
+        }
+    }
+
     TEST_CASE("server_string propagation") {
         constexpr auto server_str = "hello";
         routing_context::config cfg;
