@@ -34,6 +34,59 @@ TEST_SUITE("components - html - form")
         }
     }
 
+    TEST_CASE("parsing")
+    {
+        using namespace malloy::html;
+
+        const auto parse = [](const std::string_view content_type, std::string body) {
+            malloy::http::request<> req;
+            req.set(malloy::http::field::content_type, content_type);
+            req.body() = std::move(body);
+
+            return form::parse(req);
+        };
+
+        SUBCASE("urlencoded")
+        {
+            const auto data = parse("application/x-www-form-urlencoded", "name=John+Doe&empty=&enc%20key=a%3Db%2Bc&flag&=nameless&last=%C3%A4");
+            REQUIRE(data);
+            REQUIRE_EQ(data->fields.size(), 5);
+
+            // A '+' is a space, an encoded one is not
+            CHECK_EQ(data->content("name"), "John Doe");
+            CHECK_EQ(data->content("enc key"), "a=b+c");
+            CHECK_EQ(data->content("last"), "\xC3\xA4");
+
+            // Fields without value are not dropped
+            CHECK(data->has_data("empty"));
+            CHECK_FALSE(data->has_content("empty"));
+            CHECK(data->has_data("flag"));
+            CHECK_FALSE(data->has_content("flag"));
+        }
+
+        SUBCASE("plain")
+        {
+            const auto data = parse("text/plain", "name=John Doe\r\nformula=1+1=2\r\nempty=\r\nnot a field\r\n");
+            REQUIRE(data);
+            REQUIRE_EQ(data->fields.size(), 3);
+
+            // Nothing is encoded here
+            CHECK_EQ(data->content("name"), "John Doe");
+            CHECK_EQ(data->content("formula"), "1+1=2");
+            CHECK(data->has_data("empty"));
+            CHECK_FALSE(data->has_content("empty"));
+        }
+
+        SUBCASE("no or unknown content type")
+        {
+            CHECK_FALSE(parse("application/json", "name=value"));
+
+            malloy::http::request<> req;
+            req.body() = "name=value";
+            CHECK_FALSE(form::parse(req));
+        }
+    }
+
     TEST_CASE("rendering escapes values")
     {
         using namespace malloy::html;

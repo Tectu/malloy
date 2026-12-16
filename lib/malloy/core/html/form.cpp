@@ -9,6 +9,32 @@
 
 using namespace malloy::html;
 
+namespace
+{
+
+    /**
+     * Decode a name or a value of an urlencoded form.
+     *
+     * @details Other than in the path of a URL, a '+' stands for a space here.
+     *
+     * @param str The encoded name or value.
+     * @return The decoded name or value.
+     */
+    [[nodiscard]]
+    std::string
+    decode_urlencoded(const std::string_view str)
+    {
+        std::string ret{ str };
+
+        // Note: This needs to happen first, an encoded '+' ("%2B") is a literal one.
+        std::ranges::replace(ret, '+', ' ');
+        malloy::url_decode(ret);
+
+        return ret;
+    }
+
+}
+
 form::form(
     const http::method method,
     std::string action,
@@ -172,18 +198,17 @@ form::parse_urlencoded(const malloy::http::request<>& req)
     try {
         // Split pairs
         for_each_split(req.body(), "&"sv, [&fd](const std::string_view pair_str) {
-            const std::vector<std::string_view> pair = split(pair_str, "="sv);
-            if (pair.size() != 2)
+            // Split name & value at the first '='. The value may be empty (or missing altogether).
+            const auto eq_pos = pair_str.find('=');
+            const std::string_view name = pair_str.substr(0, eq_pos);
+            const std::string_view value = (eq_pos == std::string_view::npos) ? std::string_view{ } : pair_str.substr(eq_pos + 1);
+            if (name.empty())
                 return;
-
-            // Perform URL decoding
-            std::string value{ pair[1] };
-            url_decode(value);
 
             // Create field data
             form_field_data ffd;
-            ffd.name = pair[0];
-            ffd.content = std::move(value);
+            ffd.name = decode_urlencoded(name);
+            ffd.content = decode_urlencoded(value);
 
             // Record
             fd.fields.emplace_back(std::move(ffd));
@@ -261,11 +286,12 @@ form::parse_plain(const malloy::http::request<>& req)
         // Each field is encoded as: {key}={value}\r\n
         for_each_split(req.body(), "\r\n"sv, [&fd](const std::string_view line) {
             // Retrieve key/value
-            const auto& pair = split(line, "="sv);
-            if (pair.size() != 2)
+            // Note: Nothing is encoded here: The value may contain '=' itself (or be empty).
+            const auto eq_pos = line.find('=');
+            if (eq_pos == std::string_view::npos || eq_pos == 0)
                 return;
-            const std::string_view& name = pair[0];
-            const std::string_view& value = pair[1];
+            const std::string_view name = line.substr(0, eq_pos);
+            const std::string_view value = line.substr(eq_pos + 1);
 
             // Create field data
             form_field_data ffd;
