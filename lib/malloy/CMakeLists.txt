@@ -22,8 +22,8 @@ include(CMakePackageConfigHelpers)
 
 write_basic_package_version_file(
     malloy-config-version.cmake
-    VERSION ${PACKAGE_VERSION}
-    COMPATIBILITY AnyNewerVersion
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMinorVersion
 )
 configure_file(malloy-config.cmake.in malloy-config.cmake @ONLY)
 install(
