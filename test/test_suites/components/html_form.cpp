@@ -28,9 +28,16 @@ TEST_SUITE("components - html - form")
             CHECK_EQ(form::encoding_from_string("multipart/form-data"),                 form::encoding::multipart);
             CHECK_EQ(form::encoding_from_string("text/plain"),                          form::encoding::plain);
 
+            // Valid: With parameters
+            CHECK_EQ(form::encoding_from_string("application/x-www-form-urlencoded; charset=UTF-8"),    form::encoding::url);
+            CHECK_EQ(form::encoding_from_string("multipart/form-data; boundary=abc"),                   form::encoding::multipart);
+            CHECK_EQ(form::encoding_from_string("Text/Plain;charset=utf-8"),                            form::encoding::plain);
+
             // Invalid
             CHECK_EQ(form::encoding_from_string(""),    std::nullopt);
             CHECK_EQ(form::encoding_from_string("abc"), std::nullopt);
+            CHECK_EQ(form::encoding_from_string("text/plain2"), std::nullopt);
+            CHECK_EQ(form::encoding_from_string("text/html; note=multipart/form-data"), std::nullopt);
         }
     }
 
@@ -75,6 +82,33 @@ TEST_SUITE("components - html - form")
             CHECK_EQ(data->content("formula"), "1+1=2");
             CHECK(data->has_data("empty"));
             CHECK_FALSE(data->has_content("empty"));
+        }
+
+        SUBCASE("multipart")
+        {
+            const auto data = parse(
+                "multipart/form-data;boundary=\"abc\"",
+                "--abc\r\n"
+                "Content-Disposition: form-data; name=\"text\"\r\n"
+                "\r\n"
+                "foo\r\n"
+                "--abc\r\n"
+                "Content-Disposition: form-data; filename=\"my; file.txt\"; name=\"upload\"\r\n"
+                "Content-Type: text/plain\r\n"
+                "\r\n"
+                "file content\r\n"
+                "--abc--\r\n"
+            );
+            REQUIRE(data);
+            REQUIRE_EQ(data->fields.size(), 2);
+
+            CHECK_EQ(data->content("text"), "foo");
+
+            const auto upload = data->field_by_name("upload");
+            REQUIRE(upload);
+            CHECK_EQ(upload->filename, "my; file.txt");
+            CHECK_EQ(upload->type, "text/plain");
+            CHECK_EQ(upload->content, "file content");
         }
 
         SUBCASE("no or unknown content type")

@@ -97,17 +97,20 @@ form::encoding_to_string(const enum encoding enc)
 std::optional<form::encoding>
 form::encoding_from_string(const std::string_view str)
 {
+    // Only look at the media type: Parameters may follow (eg. a charset or the boundary)
+    const std::string_view media_type = http::detail::trim(str.substr(0, str.find(';')));
+
     // URL
-    if (str == "application/x-www-form-urlencoded")
+    if (boost::beast::iequals(media_type, "application/x-www-form-urlencoded"))
         return encoding::url;
 
     // Multipart
     // ToDo: Also check for existing & valid boundary?
-    if (str.find("multipart/form-data") != std::string_view::npos)
+    if (boost::beast::iequals(media_type, "multipart/form-data"))
         return encoding::multipart;
 
     // Plain
-    if (str == "text/plain")
+    if (boost::beast::iequals(media_type, "text/plain"))
         return encoding::plain;
 
     return { };
@@ -234,24 +237,8 @@ form::parse_multipart(const malloy::http::request<>& req)
         const auto& parts = multipart_parser::parse(req);
         for (const multipart_parser::part& part : parts) {
             // Decompose disposition
-            std::string locator_name{ "name=" };
-            std::string locator_filename{ "filename=" };
-            std::string_view name;
-            std::string_view filename;
-            const auto& disposition_parts = http::split_header_value(part.disposition);
-            for (const std::string_view& dp : disposition_parts) {
-                // Name
-                if (dp.starts_with(locator_name)) {
-                    name = dp.substr(locator_name.size()+1, dp.size()-locator_name.size()-2);   // Drop the surrounding quotation marks
-                    continue;
-                }
-
-                // Filename
-                if (dp.starts_with(locator_filename)) {
-                    filename = dp.substr(locator_filename.size()+1, dp.size()-locator_filename.size()-2);   // Drop surrounding quotation marks
-                    continue;
-                }
-            }
+            const std::string_view name = http::header_parameter(part.disposition, "name").value_or(std::string_view{ });
+            const std::string_view filename = http::header_parameter(part.disposition, "filename").value_or(std::string_view{ });
             if (name.empty())
                 return { };  // According to the 'multipart/form-data' spec the 'name' field is required
 

@@ -156,6 +156,75 @@ TEST_SUITE("components - html - multipart parser")
         );
     }
 
+    TEST_CASE("boundary of the request")
+    {
+        const auto parse = [](const std::string_view content_type, const std::string& boundary) {
+            malloy::http::request<> req;
+            req.set(malloy::http::field::content_type, content_type);
+            req.body() =
+                "--" + boundary + "\r\n"
+                "Content-Disposition: form-data; name=\"text1\"\r\n"
+                "\r\n"
+                "foo\r\n"
+                "--" + boundary + "--\r\n";
+
+            return html::multipart_parser::parse(req);
+        };
+
+        SUBCASE("regular")
+        {
+            const auto parts = parse("multipart/form-data; boundary=abc", "abc");
+            REQUIRE_EQ(parts.size(), 1);
+            CHECK_EQ(parts[0].content, "foo");
+        }
+
+        SUBCASE("without space")
+        {
+            CHECK_EQ(parse("multipart/form-data;boundary=abc", "abc").size(), 1);
+        }
+
+        SUBCASE("quoted")
+        {
+            CHECK_EQ(parse("multipart/form-data; boundary=\"abc def\"", "abc def").size(), 1);
+        }
+
+        SUBCASE("containing '='")
+        {
+            CHECK_EQ(parse("multipart/form-data; boundary=a=b=", "a=b=").size(), 1);
+        }
+
+        SUBCASE("following another parameter")
+        {
+            CHECK_EQ(parse("multipart/form-data; charset=utf-8; boundary=abc", "abc").size(), 1);
+        }
+
+        SUBCASE("missing")
+        {
+            CHECK_EQ(parse("multipart/form-data", "abc").size(), 0);
+            CHECK_EQ(parse("multipart/form-data; boundary=", "abc").size(), 0);
+        }
+    }
+
+    TEST_CASE("header fields of a part")
+    {
+        // Field names are case-insensitive, whitespace after the colon is optional
+        constexpr const char* body{
+            "--foo\r\n"
+            "content-disposition:form-data; name=\"text1\"\r\n"
+            "CONTENT-TYPE:   text/plain\r\n"
+            "X-Other: ignored\r\n"
+            "\r\n"
+            "bar\r\n"
+            "--foo--"
+        };
+
+        const auto parts = html::multipart_parser::parse(body, "foo");
+        REQUIRE_EQ(parts.size(), 1);
+        CHECK_EQ(parts[0].disposition, "form-data; name=\"text1\"");
+        CHECK_EQ(parts[0].type, "text/plain");
+        CHECK_EQ(parts[0].content, "bar");
+    }
+
     TEST_CASE("malformed")
     {
         constexpr const char* boundary{ "foo" };

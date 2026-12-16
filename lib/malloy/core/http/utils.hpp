@@ -16,6 +16,28 @@
 namespace malloy::http
 {
 
+    namespace detail
+    {
+
+        /**
+         * Remove leading and trailing whitespace (spaces and tabs).
+         */
+        [[nodiscard]]
+        constexpr
+        std::string_view
+        trim(const std::string_view str) noexcept
+        {
+            constexpr std::string_view whitespace = " \t";
+
+            const auto begin = str.find_first_not_of(whitespace);
+            if (begin == std::string_view::npos)
+                return { };
+
+            return str.substr(begin, str.find_last_not_of(whitespace) - begin + 1);
+        }
+
+    }
+
     template<bool isReq, typename Fields>
     [[nodiscard]]
     std::string_view
@@ -156,6 +178,60 @@ namespace malloy::http
     }
 
     /**
+     * Get a parameter of a header field value.
+     *
+     * Example: The parameter "boundary" of `multipart/form-data; boundary="abc"` is `abc`.
+     *
+     * @details The parameters are what follows the first ';'. The name of a parameter is matched case-insensitively,
+     *          whitespace around names and values is ignored and a quoted value is returned without its quotes (but
+     *          otherwise as is, escape sequences are not resolved).
+     *
+     * @param field_value The header field value.
+     * @param name The name of the parameter.
+     * @return The value of the parameter (if any). This refers to `field_value`.
+     */
+    [[nodiscard]]
+    inline
+    std::optional<std::string_view>
+    header_parameter(const std::string_view field_value, const std::string_view name)
+    {
+        auto pos = field_value.find(';');
+        while (pos != std::string_view::npos) {
+            // The parameter ends at the next ';' which is not part of a quoted value
+            const auto begin = pos + 1;
+            auto end = begin;
+            bool quoted = false;
+            for (; end < field_value.size(); ++end) {
+                const char c = field_value[end];
+
+                if (quoted && c == '\\')
+                    ++end;      // Skip the escaped character
+                else if (c == '"')
+                    quoted = !quoted;
+                else if (c == ';' && !quoted)
+                    break;
+            }
+            const std::string_view parameter = field_value.substr(begin, end - begin);
+            pos = (end < field_value.size()) ? end : std::string_view::npos;
+
+            // Split name & value
+            const auto eq_pos = parameter.find('=');
+            if (eq_pos == std::string_view::npos)
+                continue;
+            if (!boost::beast::iequals(detail::trim(parameter.substr(0, eq_pos)), name))
+                continue;
+
+            std::string_view value = detail::trim(parameter.substr(eq_pos + 1));
+            if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+                value = value.substr(1, value.size() - 2);
+
+            return value;
+        }
+
+        return std::nullopt;
+    }
+
+    /**
      * Parses the value of a Cookie header field.
      *
      * Example:
@@ -174,13 +250,7 @@ namespace malloy::http
     std::vector<std::pair<std::string_view, std::string_view>>
     parse_cookies(std::string_view field_value)
     {
-        const auto trim = [](std::string_view str) {
-            constexpr std::string_view whitespace = " \t";
-            const auto begin = str.find_first_not_of(whitespace);
-            if (begin == std::string_view::npos)
-                return std::string_view{ };
-            return str.substr(begin, str.find_last_not_of(whitespace) - begin + 1);
-        };
+        using detail::trim;
 
         std::vector<std::pair<std::string_view, std::string_view>> ret;
         while (!field_value.empty()) {

@@ -8,37 +8,17 @@ using namespace malloy::html;
 std::vector<multipart_parser::part>
 multipart_parser::parse(const malloy::http::request<>& req)
 {
-    using namespace std::literals;
-
     // Look for the boundary
-    std::string boundary;
-    {
-        // Get Content-Type header
-        const auto it = req.find(malloy::http::field::content_type);
-        if (it == req.end())
-            return { };
-        const auto &content_type_parts = malloy::http::split_header_value(it->value());
-
-        // Look for boundary
-        for (const auto& part : content_type_parts) {
-            // Look for part containing boundary
-            if (!part.starts_with("boundary"))
-                continue;
-
-            // Extract boundary
-            const auto& boundary_pair = split(part, "="sv);
-            if (boundary_pair.size() != 2)
-                continue;
-
-            // Assign
-            boundary = boundary_pair[1];
-        }
-    }
-    if (boundary.empty())
+    // Note: It's a parameter of the Content-Type header field. It may be quoted and contain '='.
+    const auto it = req.find(malloy::http::field::content_type);
+    if (it == req.end())
+        return { };
+    const auto boundary = malloy::http::header_parameter(it->value(), "boundary");
+    if (!boundary || boundary->empty())
         return { };
 
     // Parse
-    return parse(req.body(), boundary);
+    return parse(req.body(), std::string{ *boundary });
 }
 
 std::vector<multipart_parser::part>
@@ -118,23 +98,27 @@ multipart_parser::parse_part(const std::string_view part_raw)
         // Keep track of how many characters we already processed
         char_counter = eol + 2;
 
-        // Get Content-Disposition
-        if (line.starts_with(str_disposition)) {
-            p.disposition = line.substr(str_disposition.size());
-            continue;
-        }
-
-        // Get Content-Type
-        if (line.starts_with(str_type)) {
-            p.type = line.substr(str_type.size());
-            continue;
-        }
-
         // Look for empty line before content starts
         if (line.empty()) {
             found_content = true;
             break;
         }
+
+        // Split the header field into name & value
+        // Note: Field names are case-insensitive
+        const auto colon_pos = line.find(':');
+        if (colon_pos == std::string_view::npos)
+            continue;
+        const std::string_view name = line.substr(0, colon_pos);
+        const std::string_view value = malloy::http::detail::trim(line.substr(colon_pos + 1));
+
+        // Get Content-Disposition
+        if (boost::beast::iequals(name, str_disposition))
+            p.disposition = value;
+
+        // Get Content-Type
+        else if (boost::beast::iequals(name, str_type))
+            p.type = value;
     }
 
     // Malformed part

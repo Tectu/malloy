@@ -59,8 +59,8 @@ namespace malloy::html
         parse(std::string_view body, const std::string& boundary);
 
     private:
-        constexpr static std::string_view str_disposition = { "Content-Disposition: " };
-        constexpr static std::string_view str_type        = { "Content-Type: " };
+        constexpr static std::string_view str_disposition = { "Content-Disposition" };
+        constexpr static std::string_view str_type        = { "Content-Type" };
 
         [[nodiscard]]
         static

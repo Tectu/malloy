@@ -40,6 +40,61 @@ TEST_SUITE("components - utils - core - http")
     }
 }
 
+TEST_SUITE("components - core - utils - http - header parameters")
+{
+    using malloy::http::header_parameter;
+
+    TEST_CASE("header_parameter()")
+    {
+        SUBCASE("regular")
+        {
+            CHECK_EQ(header_parameter("multipart/form-data; boundary=abc", "boundary"), "abc");
+            CHECK_EQ(header_parameter("text/html; charset=utf-8; boundary=abc", "boundary"), "abc");
+            CHECK_EQ(header_parameter("text/html; charset=utf-8; boundary=abc", "charset"), "utf-8");
+        }
+
+        SUBCASE("whitespace")
+        {
+            CHECK_EQ(header_parameter("multipart/form-data;boundary=abc", "boundary"), "abc");
+            CHECK_EQ(header_parameter("multipart/form-data ;  boundary = abc ", "boundary"), "abc");
+            CHECK_EQ(header_parameter("multipart/form-data;\tboundary=abc;charset=utf-8", "charset"), "utf-8");
+        }
+
+        SUBCASE("quoted")
+        {
+            CHECK_EQ(header_parameter("multipart/form-data; boundary=\"abc\"", "boundary"), "abc");
+            CHECK_EQ(header_parameter("form-data; name=\"a; b\"; filename=\"x=y.txt\"", "name"), "a; b");
+            CHECK_EQ(header_parameter("form-data; name=\"a; b\"; filename=\"x=y.txt\"", "filename"), "x=y.txt");
+            CHECK_EQ(header_parameter("form-data; name=\"a\\\"; b\"; filename=\"c\"", "filename"), "c");
+            CHECK_EQ(header_parameter("form-data; name=\"\"", "name"), "");
+        }
+
+        SUBCASE("value containing '='")
+        {
+            CHECK_EQ(header_parameter("multipart/form-data; boundary=a=b==", "boundary"), "a=b==");
+        }
+
+        SUBCASE("name")
+        {
+            // Case-insensitive
+            CHECK_EQ(header_parameter("multipart/form-data; Boundary=abc", "boundary"), "abc");
+
+            // The entire name has to match
+            CHECK_EQ(header_parameter("form-data; filename=\"file\"; name=\"field\"", "name"), "field");
+            CHECK_EQ(header_parameter("form-data; filename=\"file\"", "name"), std::nullopt);
+        }
+
+        SUBCASE("none")
+        {
+            CHECK_EQ(header_parameter("", "boundary"), std::nullopt);
+            CHECK_EQ(header_parameter("multipart/form-data", "boundary"), std::nullopt);
+            CHECK_EQ(header_parameter("multipart/form-data;", "boundary"), std::nullopt);
+            CHECK_EQ(header_parameter("multipart/form-data; boundary", "boundary"), std::nullopt);
+            CHECK_EQ(header_parameter("boundary=abc", "boundary"), std::nullopt);
+        }
+    }
+}
+
 TEST_SUITE("components - core - utils - http - canonical resource")
 {
     using malloy::http::canonical_resource;
