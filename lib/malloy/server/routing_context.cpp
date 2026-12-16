@@ -18,9 +18,11 @@ routing_context::routing_context(config cfg) :
 {
     m_cfg.validate();
 
-    // If no connection logger is provided, use the null logger.
+    // If no connection logger is provided, use a logger without sinks.
+    // Note: Don't use spdlog::null_logger_mt(): It registers the logger globally, which throws if the name is taken
+    //       already (eg. by another routing context).
     if (!m_cfg.connection_logger)
-        m_cfg.connection_logger = spdlog::null_logger_mt("connection");
+        m_cfg.connection_logger = std::make_shared<spdlog::logger>("connection", std::make_shared<spdlog::sinks::null_sink_mt>());
 }
 
 #if MALLOY_FEATURE_TLS

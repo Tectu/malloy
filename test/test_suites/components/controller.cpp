@@ -58,6 +58,19 @@ TEST_SUITE("controller - roundtrips")
         }
     }
 
+    TEST_CASE("Multiple routing contexts can do without connection logger")
+    {
+        ms::routing_context::config cfg;
+        cfg.logger = spdlog::default_logger();
+
+        // Note: No connection logger
+        CHECK_NOTHROW(ms::routing_context{cfg});
+        CHECK_NOTHROW(ms::routing_context{cfg});
+
+        // The name stays available to the application
+        CHECK_FALSE(spdlog::get("connection"));
+    }
+
     TEST_CASE("A client controller can only be started once")
     {
         mc::controller::config cfg;
