@@ -88,15 +88,27 @@ A variety of examples can be found in the `/examples` directory. You should defi
 
 HTTP Server:
 ```cpp
+#include <malloy/server/routing_context.hpp>
+
+#include <boost/asio/steady_timer.hpp>
+#include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <spdlog/spdlog.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+
 int main()
 {
+    const std::filesystem::path doc_root = "/path/to/http/docs";
+
     // Create malloy controller config
     malloy::server::routing_context::config cfg;
     cfg.interface   = "127.0.0.1";
     cfg.port        = 8080;
-    cfg.doc_root    = "/path/to/http/docs"
     cfg.num_threads = 5;
-    cfg.logger      = std::make_shared<spdlog::logger>();
+    cfg.logger      = spdlog::default_logger();
 
     // Create malloy controller
     malloy::server::routing_context c{cfg};
@@ -122,13 +134,13 @@ int main()
         });
 
         // Add a route to an existing file
-        router.add(method::get, "/file", [](const auto& req) {
-            return generator::file(examples_doc_root, "index.html");
+        router.add(method::get, "/file", [doc_root](const auto& req) {
+            return generator::file(doc_root, "index.html");
         });
 
         // Add a route to a non-existing file
-        router.add(method::get, "/file_nonexist", [](const auto& req) {
-            return generator::file(examples_doc_root, "/some_nonexisting_file.xzy");
+        router.add(method::get, "/file_nonexist", [doc_root](const auto& req) {
+            return generator::file(doc_root, "/some_nonexisting_file.xzy");
         });
 
         // Add some redirections
@@ -136,7 +148,7 @@ int main()
         router.add_redirect(status::temporary_redirect, "/redirect2", "/");
 
         // Add some file serving
-        router.add_file_serving("/files", examples_doc_root);
+        router.add_file_serving("/files", doc_root);
 
         // Add a websocket echo endpoint
         router.add_websocket("/echo", [](const auto& req, const auto& connection) -> malloy::awaitable<void> {
@@ -156,6 +168,7 @@ int main()
     }
 
     // Start
+    // Note: This throws if the server can't listen on the configured interface & port.
     start(std::move(c)).run();
 
     return EXIT_SUCCESS;
@@ -169,7 +182,7 @@ example()
 {
     // Create the controller config
     malloy::client::controller::config cfg;
-    cfg.logger      = create_example_logger();
+    cfg.logger      = spdlog::default_logger();
     cfg.num_threads = 1;
 
     // Create the controller
@@ -203,7 +216,7 @@ The Doxygen API documentation can be generated with little hassle:
 ```shell
 doxygen ./Doxyfile
 ```
-The generated output(s) may be found under `/docs/doxygen`. Simply open `/docs/doxygen/html/index.html` in the web browser of your choosing.
+The generated output(s) may be found under `/doc/doxygen`. Simply open `/doc/doxygen/html/index.html` in the web browser of your choosing.
 
 # Integration
 Malloy is designed to be an embeddable component for other C++ applications. As this is a CMake based project there are various ways to integrate this library
@@ -230,7 +243,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(malloy)
 ```
-You may replace `GIT_TAG` with a commit hash or a release tag such as `1.0.0`.
+You may replace `GIT_TAG` with a commit hash or a release tag such as `0.13.0`.
 
 After fetching the content, it's only a matter of linking the malloy library target(s) to the consuming application:
 ```cmake
