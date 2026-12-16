@@ -4,8 +4,10 @@
 #include "../../core/http/request.hpp"
 #include "../../core/http/utils.hpp"
 #include "../../core/type_traits.hpp"
+#include "../../core/utils.hpp"
 
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace malloy::server
@@ -79,11 +81,14 @@ namespace malloy::server
             if (!req)
                 co_return;
 
-            malloy::http::request<> req_clone{ *req };
-            malloy::http::chop_resource(req_clone, resource_base);
+            // The path of the file relative to the base path
+            // Note: The resource is percent-encoded (eg. "%20" for a space in a file name). The generator checks the
+            //       decoded path, so an encoded ".." or hidden file is still refused.
+            std::string rel_path{ malloy::http::resource_string(*req).substr(resource_base.size()) };
+            malloy::url_decode(rel_path);
 
             // Create response
-            auto resp = malloy::http::generator::file(req_clone, base_path);
+            auto resp = malloy::http::generator::file(base_path, rel_path);
             std::visit([this]<typename Resp>(Resp& resp){ resp.set(malloy::http::field::cache_control, cache_control); }, resp);  // Add Cache-Control header
 
             // Send

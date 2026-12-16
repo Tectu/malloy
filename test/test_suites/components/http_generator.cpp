@@ -69,6 +69,26 @@ TEST_SUITE("components - http - generator")
             CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::bad_request);
         }
 
+        SUBCASE("rejects NUL bytes")
+        {
+            using namespace std::string_view_literals;
+
+            for (const auto p : { "/index.html\0"sv, "/index.html\0.png"sv, "/\0/index.html"sv }) {
+                auto r = generator::file(base, p);
+
+                REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
+                CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::bad_request);
+            }
+        }
+
+        SUBCASE("does not percent-decode")
+        {
+            std::ofstream{ base / "100%25.html" } << "inside";
+
+            auto r = generator::file(base, "/100%25.html");
+            REQUIRE(std::holds_alternative<response<boost::beast::http::file_body>>(r));
+        }
+
         SUBCASE("rejects absolute path escaping storage base path")
         {
             for (const auto& p : { "//", "///" }) {

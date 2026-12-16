@@ -170,9 +170,19 @@ TEST_SUITE("server - requests")
 
         CHECK(get("/public.txt").starts_with("HTTP/1.1 200"));
 
-        for (const std::string_view target : { "/secret/flag.txt", "//secret/flag.txt", "/./secret/flag.txt", "/secret//flag.txt", "/private.txt", "/private.txt?", "/private.txt?foo=bar", "//private.txt" }) {
+        for (const std::string_view target : { "/secret/flag.txt", "//secret/flag.txt", "/./secret/flag.txt", "/secret//flag.txt", "/private.txt", "/private.txt?", "/private.txt?foo=bar", "//private.txt", "/%70rivate.txt", "/secret/%66lag.txt", "/secret%2Fflag.txt" }) {
             CAPTURE(target);
             CHECK(get(target).starts_with("HTTP/1.1 401"));
+        }
+
+        // Whatever passes the policies in another way must not end up at the protected files
+        for (const std::string_view target : { "/private.txt%00", "/private.txt%00.txt", "/secret/flag.txt%00" }) {
+            CAPTURE(target);
+
+            const auto resp = get(target);
+            CHECK_FALSE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_FALSE(resp.ends_with("private"));
+            CHECK_FALSE(resp.ends_with("flag"));
         }
 
         std::filesystem::remove_all(doc_root);
@@ -785,6 +795,45 @@ TEST_SUITE("server - requests")
         CHECK(get("/filesfile.txt").starts_with("HTTP/1.1 404"));
 
         std::filesystem::remove_all(doc_root);
+    }
+
+    TEST_CASE("file serving decodes the resource")
+    {
+        constexpr std::uint16_t port = 25171;
+
+        const auto tmp = std::filesystem::temp_directory_path() / "malloy-test-file-serving-decode";
+        const auto doc_root = tmp / "root";
+        std::filesystem::remove_all(tmp);
+        std::filesystem::create_directories(doc_root / "sub dir");
+        std::filesystem::create_directories(doc_root / ".hidden");
+        std::ofstream{ doc_root / "my file.txt" } << "content #1";
+        std::ofstream{ doc_root / "sub dir" / "100%.txt" } << "content #2";
+        std::ofstream{ doc_root / ".hidden" / "file.txt" } << "content #3";
+        std::ofstream{ tmp / "outside.txt" } << "content #4";
+
+        auto ctx = make_ctx(port);
+        ctx.router().add_file_serving("/files", doc_root);
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        CHECK(get("/files/my%20file.txt").ends_with("content #1"));
+        CHECK(get("/files/sub%20dir/100%25.txt").ends_with("content #2"));
+        CHECK(get("/files/sub%20dir%2F100%25.txt").ends_with("content #2"));
+
+        // Encoding does not get anything past the checks
+        for (const std::string_view target : { "/files/%2e%2e/outside.txt", "/files/%2E%2E%2Foutside.txt", "/files/%2ehidden/file.txt", "/files/my%20file.txt%00", "/files/my%20file.txt%00.png" }) {
+            CAPTURE(target);
+
+            // Note: The response may name the resource, look for the content of the files
+            const auto resp = get(target);
+            CHECK_FALSE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_EQ(resp.find("content"), std::string::npos);
+        }
+
+        std::filesystem::remove_all(tmp);
     }
 
     TEST_CASE("sub-router matching")

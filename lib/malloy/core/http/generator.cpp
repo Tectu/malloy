@@ -79,6 +79,10 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
 {
     // Sanitize rel_path
     {
+        // The file system functions take the path as C string: They would look at another path than the one we check
+        if (rel_path.find('\0') != std::string_view::npos)
+            return bad_request("resource path must not contain NUL bytes");
+
         // Check for relative paths
         if (rel_path.find("..") != std::string::npos)
             return bad_request("resource path must not contain \"..\"");

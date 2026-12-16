@@ -133,6 +133,7 @@ namespace malloy::http
         /**
          * Construct a file response.
          *
+         * @note `rel_path` is a file system path, not a resource of a request: It is not percent-decoded.
          * @note Hidden files and directories (starting with a dot) are not served, except for ".well-known".
          * @note Symlinks are followed only as long as the target is located inside the storage path.
          *
