@@ -38,8 +38,9 @@ namespace malloy::websocket
      * @class connection
      * @tparam isClient: Whether it is the client end of a websocket connection
      * @brief Represents a connection via the WebSocket protocol
-     * @details Provides basic management of a websocket connection. Will close the
-     * connection on destruction. The interface is entirely asynchronous and uses
+     * @details Provides basic management of a websocket connection. The connection is
+     * dropped on destruction, without telling the peer: Use disconnect() to close it
+     * properly. The interface is entirely asynchronous and uses
      * coroutines: Every operation returns a malloy::awaitable which completes once
      * the operation is done. Errors are returned, not thrown.
      * @note The functions: connect, accept, disconnect, force_disconnect, send and read are fully threadsafe: They may be
@@ -129,6 +130,42 @@ namespace malloy::websocket
         binary()
         {
             return m_ws.binary();
+        }
+
+        /**
+         * See stream::got_binary()
+         *
+         * @note Like set_binary() this accesses the stream directly: Only use it from within the executor of the
+         *       connection and not while a read is in progress, eg. right after read() completed in the handler.
+         */
+        [[nodiscard]]
+        bool
+        got_binary() const
+        {
+            return m_ws.got_binary();
+        }
+
+        /**
+         * See stream::set_read_message_max(std::size_t)
+         */
+        void
+        set_read_message_max(const std::size_t size)
+        {
+            m_ws.set_read_message_max(size);
+        }
+
+        /**
+         * @brief Set an option of the underlying stream.
+         * @details Anything `boost::beast::websocket::stream::set_option()` accepts, eg.
+         *          `boost::beast::websocket::stream_base::timeout` or `boost::beast::websocket::permessage_deflate`.
+         * @note accept() and connect() set the timeouts suggested by Beast. Set your own after they completed.
+         *
+         * @param option The option.
+         */
+        void
+        set_option(auto&& option)
+        {
+            m_ws.set_option(std::forward<decltype(option)>(option));
         }
 
         /**

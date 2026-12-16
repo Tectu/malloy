@@ -248,6 +248,39 @@ namespace malloy::websocket
             );
         }
 
+        /**
+         * @brief Checks whether the last message received was a binary message (or a text message).
+         * @return Whether the last message received was a binary message.
+         */
+        [[nodiscard]]
+        bool
+        got_binary() const
+        {
+            return std::visit(
+                [](auto& s) {
+                    return s.got_binary();
+                },
+                m_underlying_conn
+            );
+        }
+
+        /**
+         * @brief Sets the maximum size of an incoming message.
+         * @details Reading a larger message fails with boost::beast::websocket::error::message_too_big.
+         *
+         * @param size The maximum size in bytes. Zero means no limit.
+         */
+        void
+        set_read_message_max(const std::size_t size)
+        {
+            std::visit(
+                [size](auto& s) {
+                    s.read_message_max(size);
+                },
+                m_underlying_conn
+            );
+        }
+
         /** 
          * @brief Access get_lowest_layer of wrapped stream type 
          * @param visitor Visitor function over `boost::beast::get_lowest_layer(t) for t in detail::websocket_t`

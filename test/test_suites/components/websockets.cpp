@@ -156,6 +156,7 @@ namespace
                 REQUIRE(bytes_read);
                 CHECK_EQ(*bytes_read, std::strlen(server_msg));
                 CHECK_EQ(to_string(buffer), server_msg);
+                CHECK_EQ(conn->got_binary(), binary);
             }
 
             // Our answer
@@ -218,6 +219,39 @@ TEST_SUITE("websockets")
             roundtrip(port, true, true);
         }
 #endif
+    }
+
+    TEST_CASE("message size limit")
+    {
+        constexpr std::uint16_t port = 13316;
+
+        std::promise<malloy::error_code> read_result;
+        auto read_result_future = read_result.get_future();
+
+        auto ctx = make_server(port);
+        ctx.router().add_websocket("/", [&](const malloy::http::request<>& req, const server_connection& conn) -> malloy::awaitable<void> {
+            if (const auto ec = co_await conn->accept(req); ec) {
+                read_result.set_value(ec);
+                co_return;
+            }
+
+            conn->set_read_message_max(16);
+
+            const auto message = co_await conn->read();
+            read_result.set_value(message ? malloy::error_code{ } : message.error());
+        });
+        auto session = start(std::move(ctx));
+
+        run_client(port, false, [&](const client_connection conn) -> malloy::awaitable<void> {
+            const auto bytes_written = co_await conn->send(std::string(100, 'x'));
+            CHECK(bytes_written);
+
+            // The server closes the connection
+            const auto message = co_await conn->read();
+            CHECK_FALSE(message);
+        });
+
+        CHECK_EQ(get(read_result_future), malloy::websocket::error::message_too_big);
     }
 
     TEST_CASE("messages sent by multiple coroutines at the same time are not interleaved")
