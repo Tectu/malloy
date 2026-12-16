@@ -173,6 +173,16 @@ namespace malloy::server::http
             virtual
             awaitable<bool>
             websocket_rejected_by_policy(const req_t& req, http_conn_t) = 0;
+
+            /**
+             * Rejects a WebSocket upgrade request if there is no endpoint for it.
+             *
+             * @return Whether the request was rejected. If so, the response was sent already.
+             */
+            [[nodiscard]]
+            virtual
+            awaitable<bool>
+            websocket_rejected_without_endpoint(const req_t& req, http_conn_t) = 0;
         };
 
         /**
@@ -457,6 +467,10 @@ namespace malloy::server::http
 
             // Access policies apply to WS requests too. Check them while we still own the stream so that we can respond.
             if (co_await m_router->websocket_rejected_by_policy(gen, self))
+                co_return;
+
+            // Same for a missing endpoint: Once upgraded, there is no way to tell the client that there is nothing here.
+            if (co_await m_router->websocket_rejected_without_endpoint(gen, self))
                 co_return;
 
             m_logger->info("upgrading HTTP connection to WS connection");

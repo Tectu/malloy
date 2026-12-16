@@ -569,6 +569,32 @@ namespace malloy::server
         }
 
         /**
+         * Check whether there is a WebSocket endpoint for a request, either in this router or in the sub-router that
+         * the request would be forwarded to.
+         *
+         * @param header The request header.
+         * @return Whether there is an endpoint.
+         */
+        [[nodiscard]]
+        bool
+        has_websocket_endpoint(boost::beast::http::request_header<> header) const
+        {
+            // Sub-routers
+            if (const auto [resource_base, sub_router] = find_sub_router(malloy::http::resource_string(header)); sub_router) {
+                malloy::http::chop_resource(header, resource_base);
+
+                return sub_router->has_websocket_endpoint(std::move(header));
+            }
+
+            // This router
+            const auto resource = malloy::http::resource_string(header);
+
+            return std::ranges::any_of(m_endpoints_websocket, [&resource](const auto& ep) {
+                return ep->handler && ep->resource == resource;
+            });
+        }
+
+        /**
          * Find the sub-router responsible for a resource.
          *
          * @details A resource base only matches entire path segments (eg. "/foo" matches "/foo" and "/foo/bar" but not "/foobar").
@@ -747,10 +773,12 @@ namespace malloy::server
         )
         {
             const auto res_string = malloy::http::resource_string(gen->header());
-            m_logger->trace("handling WS request: {} {}",
-                std::string_view{gen->header().method_string()},
-                res_string
-            );
+            if (m_logger) {
+                m_logger->trace("handling WS request: {} {}",
+                    std::string_view{gen->header().method_string()},
+                    res_string
+                );
+            }
 
             // Check routes
             for (const auto& ep : m_endpoints_websocket) {
@@ -760,7 +788,8 @@ namespace malloy::server
 
                 // Validate route handler
                 if (!ep->handler) {
-                    m_logger->warn("websocket route with resource path \"{}\" has no valid handler assigned.", ep->resource);
+                    if (m_logger)
+                        m_logger->warn("websocket route with resource path \"{}\" has no valid handler assigned.", ep->resource);
                     continue;
                 }
 

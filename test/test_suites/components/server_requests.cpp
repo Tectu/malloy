@@ -206,6 +206,49 @@ TEST_SUITE("server - requests")
         CHECK_FALSE(handler_invoked);
     }
 
+    TEST_CASE("websocket upgrade without endpoint is answered")
+    {
+        constexpr std::uint16_t port = 25163;
+
+        const auto handler = [](const auto& req, const auto& conn) -> malloy::awaitable<void> {
+            // Dropping the connection right after the handshake makes the server close the socket
+            co_await conn->accept(req);
+        };
+
+        auto ctx = make_ctx(port);
+        {
+            auto sub = std::make_unique<ms::router>();
+            sub->add_websocket("/ws", handler);
+
+            ctx.router().add_websocket("/ws", handler);
+            ctx.router().add_subrouter("/sub", std::move(sub));
+        }
+        auto session = start(std::move(ctx));
+
+        const auto upgrade = [](const std::string_view target) {
+            return raw_request(
+                port,
+                "GET " + std::string{ target } + " HTTP/1.1\r\n"
+                "Host: x\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n"
+                "\r\n"
+            );
+        };
+
+        // The client gets a response instead of a closed connection
+        CHECK(upgrade("/unknown").starts_with("HTTP/1.1 404"));
+        CHECK(upgrade("/sub/unknown").starts_with("HTTP/1.1 404"));
+        CHECK(upgrade("/sub").starts_with("HTTP/1.1 404"));
+
+        // The endpoints are not affected
+        CHECK(upgrade("/ws").starts_with("HTTP/1.1 101"));
+        CHECK(upgrade("/ws?foo=bar").starts_with("HTTP/1.1 101"));
+        CHECK(upgrade("/sub/ws").starts_with("HTTP/1.1 101"));
+    }
+
     TEST_CASE("websocket upgrade response carries the agent string")
     {
         constexpr std::uint16_t port = 25153;

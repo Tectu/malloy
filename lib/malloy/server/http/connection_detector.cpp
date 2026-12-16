@@ -77,6 +77,29 @@ public:
         return m_router->is_handled_by_policies_recursive(req->header(), conn);
     }
 
+    malloy::awaitable<bool>
+    websocket_rejected_without_endpoint(const req_t& req, http_conn_t conn) override
+    {
+        if (m_router->has_websocket_endpoint(req->header()))
+            co_return false;
+
+        malloy::log(
+            conn,
+            spdlog::level::info,
+            "no endpoint for WS request: {}",
+            std::string_view{req->header().target()}
+        );
+
+        co_await malloy::server::detail::send_response(
+            req->header(),
+            malloy::http::generator::not_found(malloy::http::resource_string(req->header())),
+            conn,
+            m_router->server_string()
+        );
+
+        co_return true;
+    }
+
 private:
     router_t m_router;
 };
