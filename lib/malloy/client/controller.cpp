@@ -18,13 +18,21 @@ controller::controller(config cfg) :
     bool
     controller::init_tls()
     {
-        // Allow TLS 1.2 and newer
-        m_tls_ctx = std::make_shared<boost::asio::ssl::context>(boost::asio::ssl::context::tls_client);
-        if (::SSL_CTX_set_min_proto_version(m_tls_ctx->native_handle(), TLS1_2_VERSION) != 1)
+        try {
+            // Allow TLS 1.2 and newer
+            auto ctx = std::make_shared<boost::asio::ssl::context>(boost::asio::ssl::context::tls_client);
+            if (::SSL_CTX_set_min_proto_version(ctx->native_handle(), TLS1_2_VERSION) != 1)
+                return false;
+            ctx->set_verify_mode(boost::asio::ssl::verify_peer | boost::asio::ssl::context::verify_fail_if_no_peer_cert);
+            ctx->set_default_verify_paths();
+            boost::certify::enable_native_https_server_verification(*ctx);
+
+            m_tls_ctx = std::move(ctx);
+        }
+        catch (const std::exception& e) {
+            m_cfg.logger->error("could not initialize TLS context: {}", e.what());
             return false;
-        m_tls_ctx->set_verify_mode(boost::asio::ssl::verify_peer | boost::asio::ssl::context::verify_fail_if_no_peer_cert);
-        m_tls_ctx->set_default_verify_paths();
-        boost::certify::enable_native_https_server_verification(*m_tls_ctx);
+        }
 
         return true;
     }
@@ -32,13 +40,14 @@ controller::controller(config cfg) :
     std::expected<void, std::string>
     controller::add_ca_file(const std::filesystem::path& file)
     {
-        if (!std::filesystem::exists(file))
-            return std::unexpected(fmt::format("add_tls_keychain passed '{}', which does not exist", file.string()));
-
         if (!tls_context_valid())
             return std::unexpected("TLS context not initialized");
 
-        m_tls_ctx->load_verify_file(file.string());
+        // Note: Loading the file reports why it failed (eg. missing or not a certificate)
+        boost::system::error_code ec;
+        m_tls_ctx->load_verify_file(file.string(), ec);
+        if (ec)
+            return std::unexpected(fmt::format("could not load CA file '{}': {}", file.string(), ec.message()));
 
         return { };
     }
@@ -49,7 +58,10 @@ controller::controller(config cfg) :
         if (!tls_context_valid())
             return std::unexpected("TLS context not initialized");
 
-        m_tls_ctx->add_certificate_authority(malloy::buffer(contents));
+        boost::system::error_code ec;
+        m_tls_ctx->add_certificate_authority(malloy::buffer(contents), ec);
+        if (ec)
+            return std::unexpected(fmt::format("could not add CA: {}", ec.message()));
 
         return { };
     }

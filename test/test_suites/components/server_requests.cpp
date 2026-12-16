@@ -510,6 +510,16 @@ TEST_SUITE("server - requests")
     }
 
 #if MALLOY_FEATURE_TLS
+    TEST_CASE("invalid certificate or key is reported, not thrown")
+    {
+        auto ctx = make_ctx(25169);
+
+        CHECK_FALSE(ctx.init_tls(std::string{ "this is not a certificate" }, std::string{ malloy::tests::embedded::tls_key }));
+        CHECK_FALSE(ctx.init_tls(std::string{ malloy::tests::embedded::tls_cert }, std::string{ "this is not a key" }));
+        CHECK_FALSE(ctx.init_tls(std::filesystem::path{ "/this/file/does/not/exist.cert" }, std::filesystem::path{ "/this/file/does/not/exist.key" }));
+        CHECK(ctx.init_tls(std::string{ malloy::tests::embedded::tls_cert }, std::string{ malloy::tests::embedded::tls_key }));
+    }
+
     TEST_CASE("plain connections on TLS listener")
     {
         constexpr std::string_view req = "GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";

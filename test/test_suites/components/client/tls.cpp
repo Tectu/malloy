@@ -131,6 +131,40 @@ TEST_SUITE("client - https")
         });
     }
 
+    TEST_CASE("TLS without context")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            mc::controller::config cfg;
+            cfg.logger = spdlog::default_logger();
+            mc::controller ctrl{ cfg };
+
+            // Note: No init_tls()
+            auto session = start(ctrl);
+
+            const auto resp = co_await ctrl.http_request("https://127.0.0.1:25168/");
+            REQUIRE_FALSE(resp);
+            CHECK_EQ(resp.error(), boost::system::errc::protocol_not_supported);
+
+            const auto conn = co_await ctrl.ws_connect("wss://127.0.0.1:25168/");
+            REQUIRE_FALSE(conn);
+            CHECK_EQ(conn.error(), boost::system::errc::protocol_not_supported);
+
+            CHECK_FALSE(ctrl.add_ca(std::string{ malloy::tests::embedded::tls_cert }));
+        });
+    }
+
+    TEST_CASE("invalid certificates are reported, not thrown")
+    {
+        mc::controller::config cfg;
+        cfg.logger = spdlog::default_logger();
+        mc::controller ctrl{ cfg };
+        REQUIRE(ctrl.init_tls());
+
+        CHECK(ctrl.add_ca(std::string{ malloy::tests::embedded::tls_cert }));
+        CHECK_FALSE(ctrl.add_ca("this is not a certificate"));
+        CHECK_FALSE(ctrl.add_ca_file("/this/file/does/not/exist.pem"));
+    }
+
 }
 
 #endif

@@ -43,7 +43,14 @@ routing_context::routing_context(config cfg) :
         }
 
         // Create the context
-        m_tls_ctx = tls::manager::make_context(cert_path, key_path);
+        // Note: Loading the certificate or the key throws if they are not valid.
+        try {
+            m_tls_ctx = tls::manager::make_context(cert_path, key_path);
+        }
+        catch (const std::exception& e) {
+            m_cfg.logger->critical("could not create TLS context: {}", e.what());
+            return false;
+        }
 
         return m_tls_ctx != nullptr;
     }
@@ -51,7 +58,14 @@ routing_context::routing_context(config cfg) :
     bool
     routing_context::init_tls(const std::string& cert, const std::string& key)
     {
-        m_tls_ctx = tls::manager::make_context(cert, key);
+        // Note: Loading the certificate or the key throws if they are not valid.
+        try {
+            m_tls_ctx = tls::manager::make_context(cert, key);
+        }
+        catch (const std::exception& e) {
+            m_cfg.logger->critical("could not create TLS context: {}", e.what());
+            return false;
+        }
 
         return m_tls_ctx != nullptr;
     }

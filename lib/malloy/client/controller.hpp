@@ -158,6 +158,8 @@ namespace malloy::client
          * Perform an HTTP request.
          *
          * @details This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (http:// vs. https://).
+         *          The error is `invalid_argument` if the URL is not valid and `protocol_not_supported` if the URL asks for
+         *          TLS but init_tls() was not called (or malloy was built without TLS).
          *
          * @note Parsing the URL from string can be expensive. If you need to issue the same request repeatedly, consider manually building
          *       the HTTP request using malloy::http::build_request() and then using either the http_request() overload or the https_request()
@@ -296,6 +298,8 @@ namespace malloy::client
          * Create a websocket connection.
          *
          * @details This will either issue a plain (unencrypted) or TLS request based on the scheme in the URL (ws:// vs. wss://).
+         *          The error is `invalid_argument` if the URL is not valid and `protocol_not_supported` if the URL asks for
+         *          TLS but init_tls() was not called (or malloy was built without TLS).
          * @details If the return value does not hold an error, the connection pointer is guaranteed to be non-null.
          *
          * @param url The URL.
@@ -328,15 +332,14 @@ namespace malloy::client
         /**
          * Checks whether the TLS context was initialized.
          *
-         * @return void or error code
+         * @return void or error code (protocol_not_supported if there is no TLS context)
          */
         [[nodiscard]]
         std::expected<void, malloy::error_code>
         tls_context_valid() const
         {
             if (!m_tls_ctx)
-                // ToDo: Here, we'd want to assign a proper error code indicating the actual failure.
-                return std::unexpected(malloy::error_code(1, boost::beast::generic_category()));
+                return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::protocol_not_supported));
 
             return { };
         }
@@ -378,13 +381,16 @@ namespace malloy::client
         make_http_connection_by_scheme(std::optional<malloy::http::request<Body>> req, Filter filter)
         {
             if (!req)
-                // ToDo: Here, we'd want to assign a proper error code indicating the actual failure.
-                co_return std::unexpected(malloy::error_code(1, boost::beast::generic_category()));
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
 
+            // Note: Never fall back to a plain connection if the URL asks for TLS
+            if (req->use_tls()) {
 #if MALLOY_FEATURE_TLS
-            if (req->use_tls())
                 co_return co_await make_http_connection<true>(std::move(*req), std::move(filter));
+#else
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::protocol_not_supported));
 #endif
+            }
 
             co_return co_await make_http_connection<false>(std::move(*req), std::move(filter));
         }
@@ -485,10 +491,14 @@ namespace malloy::client
             if (!ep)
                 co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
 
+            // Note: Never fall back to a plain connection if the URL asks for TLS
+            if (ep->use_tls) {
 #if MALLOY_FEATURE_TLS
-            if (ep->use_tls)
                 co_return co_await make_ws_connection<true>(std::move(ep->host), ep->port, std::move(ep->target));
+#else
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::protocol_not_supported));
 #endif
+            }
 
             co_return co_await make_ws_connection<false>(std::move(ep->host), ep->port, std::move(ep->target));
         }

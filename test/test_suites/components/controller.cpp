@@ -285,7 +285,8 @@ TEST_SUITE("controller - roundtrips")
             SUBCASE("invalid URLs are reported")
             {
                 const auto resp = co_await cli_ctrl.http_request("not a url");
-                CHECK_FALSE(resp);
+                REQUIRE_FALSE(resp);
+                CHECK_EQ(resp.error(), boost::system::errc::invalid_argument);
 
                 // Not a WebSocket scheme
                 const auto conn = co_await cli_ctrl.ws_connect("http://" + std::string{ addr } + ":" + std::to_string(port) + "/ws");

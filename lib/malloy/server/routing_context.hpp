@@ -91,7 +91,7 @@ namespace malloy::server
             /**
              * Initialize the TLS context.
              *
-             * @note This must be called after `init()` but before `start()` if TLS is to be used.
+             * @note This must be called before `start()` if TLS is to be used.
              *
              * @param cert_path Path to the certificate file.
              * @param key_path Path to the key file.
@@ -103,7 +103,7 @@ namespace malloy::server
             /**
              * Initialize the TLS context.
              *
-             * @note This must be called after `init()` but before `start()` if TLS is to be used.
+             * @note This must be called before `start()` if TLS is to be used.
              *
              * @param cert The certificate file (contents).
              * @param key The key file (contents).
