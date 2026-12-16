@@ -99,23 +99,27 @@ namespace malloy::client::http
             if (ec_write)
                 co_return std::unexpected(ec_write);
 
-            // Pick a body and parse it from the stream
-            // ToDo: Have a look at using boost::beast::http::response<boost::beast::http::dynamic_body> instead!
-            //       This would probably involve something like:
-            //
-            //          boost::beast::flat_buffer buffer;
-            //          http::response<http::dynamic_body> res;
-            //          co_await http::async_read(derived().stream(), buffer, res);
-            //
+            // Read the response header
+            // Note: The buffer is shared with reading the body as it may hold (part of) the body already.
+            boost::beast::flat_buffer buffer;
+            malloy::error_code ec_header;
+            co_await boost::beast::http::async_read_header(
+                derived().stream(),
+                buffer,
+                m_parser,
+                boost::asio::redirect_error(boost::asio::use_awaitable, ec_header)
+            );
+            if (ec_header)
+                co_return std::unexpected(ec_header);
+
+            // Let the filter pick a body based on the header and parse it from the stream
             auto bodies = filter.body_for(m_parser.get().base());
             auto resp = co_await std::visit(
-                [&filter, this](auto&& body) -> awaitable< request_result<Filter> > {
+                [&filter, &buffer, this](auto&& body) -> awaitable< request_result<Filter> > {
                     using body_t = std::decay_t<decltype(body)>;
 
                     auto parser = std::make_shared<boost::beast::http::response_parser<body_t>>(std::move(m_parser));
                     filter.setup_body(parser->get().base(), parser->get().body());
-
-                    boost::beast::flat_buffer buffer;
 
                     malloy::error_code ec_read;
                     co_await boost::beast::http::async_read(
