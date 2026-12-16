@@ -136,6 +136,8 @@ namespace malloy::http
          * @note `rel_path` is a file system path, not a resource of a request: It is not percent-decoded.
          * @note Hidden files and directories (starting with a dot) are not served, except for ".well-known".
          * @note Symlinks are followed only as long as the target is located inside the storage path.
+         * @note On Windows, paths which the system resolves to a file with another name are not served: Paths with
+         *       backslashes or colons (alternate data streams) and segments with a trailing dot or space.
          *
          * @param storage_path The base path to the local filesystem.
          * @param rel_path The file being requested relative to the storage_path.

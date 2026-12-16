@@ -60,6 +60,45 @@ TEST_SUITE("components - core - utils - http - resource prefix")
     }
 }
 
+TEST_SUITE("components - core - utils - http - windows paths")
+{
+    using malloy::http::detail::is_plain_windows_path;
+
+    TEST_CASE("is_plain_windows_path()")
+    {
+        SUBCASE("plain")
+        {
+            CHECK(is_plain_windows_path(""));
+            CHECK(is_plain_windows_path("file.txt"));
+            CHECK(is_plain_windows_path("dir/sub dir/my file.tar.gz"));
+            CHECK(is_plain_windows_path(".well-known/security.txt"));
+            CHECK(is_plain_windows_path("a..b.txt"));
+        }
+
+        SUBCASE("backslash is a separator")
+        {
+            CHECK_FALSE(is_plain_windows_path("secret\\flag.txt"));
+            CHECK_FALSE(is_plain_windows_path("..\\outside.txt"));
+        }
+
+        SUBCASE("alternate data streams and drives")
+        {
+            CHECK_FALSE(is_plain_windows_path("private.txt::$DATA"));
+            CHECK_FALSE(is_plain_windows_path("private.txt:stream"));
+            CHECK_FALSE(is_plain_windows_path("C:private.txt"));
+        }
+
+        SUBCASE("trailing dots and spaces are dropped")
+        {
+            CHECK_FALSE(is_plain_windows_path("private.txt."));
+            CHECK_FALSE(is_plain_windows_path("private.txt..."));
+            CHECK_FALSE(is_plain_windows_path("private.txt "));
+            CHECK_FALSE(is_plain_windows_path("secret./flag.txt"));
+            CHECK_FALSE(is_plain_windows_path("secret /flag.txt"));
+        }
+    }
+}
+
 TEST_SUITE("components - core - utils - http - header parameters")
 {
     using malloy::http::header_parameter;

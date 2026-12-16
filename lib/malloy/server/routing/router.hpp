@@ -459,6 +459,10 @@ namespace malloy::server
          * A policy allow restricting access to any resource registered on this router.
          * It may be a coroutine (returning a malloy::awaitable), see request_validator @ref route_concepts.
          *
+         * @note The resource is matched case-sensitively. If a policy protects files of a file serving location on a
+         *       case-insensitive file system (Windows, macOS), make the regex case-insensitive or cover the directory
+         *       rather than single files. On Windows, a file can also be reached by its short (8.3) name.
+         *
          * @param resource The resource path (regex).
          * @param policy The policy.
          *

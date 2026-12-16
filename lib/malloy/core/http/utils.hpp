@@ -36,6 +36,38 @@ namespace malloy::http
             return str.substr(begin, str.find_last_not_of(whitespace) - begin + 1);
         }
 
+        /**
+         * Checks whether Windows opens the file a relative path names, and not another one.
+         *
+         * @details Windows resolves a number of path forms to a file with another name: A backslash separates segments
+         *          too, a colon introduces an alternate data stream (or a drive) and trailing dots and spaces of a
+         *          segment are dropped. Whatever was decided based on the path as it is written (an access policy, the
+         *          check for hidden files) would not apply to the file which gets opened: "private.txt." and
+         *          "private.txt::$DATA" are both the file "private.txt".
+         *
+         * @param rel_path The relative path, with '/' as separator.
+         * @return Whether the path is free of such forms.
+         */
+        [[nodiscard]]
+        constexpr
+        bool
+        is_plain_windows_path(std::string_view rel_path) noexcept
+        {
+            if (rel_path.find_first_of("\\:") != std::string_view::npos)
+                return false;
+
+            while (!rel_path.empty()) {
+                const auto pos = rel_path.find('/');
+                const auto segment = rel_path.substr(0, pos);
+                rel_path = (pos == std::string_view::npos) ? std::string_view{ } : rel_path.substr(pos + 1);
+
+                if (segment.ends_with('.') || segment.ends_with(' '))
+                    return false;
+            }
+
+            return true;
+        }
+
     }
 
     template<bool isReq, typename Fields>

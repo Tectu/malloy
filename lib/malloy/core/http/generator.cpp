@@ -105,6 +105,11 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
             return not_found(rel_path);
     }
 
+    // Windows would open another file than the one the path names (and which the checks above looked at)
+    constexpr bool windows_paths = (std::filesystem::path::preferred_separator == '\\');
+    if (windows_paths && !detail::is_plain_windows_path(rel_path))
+        return not_found(rel_path);
+
     // Check whether this is a valid file path
     // Note: A path whose status can't be determined (eg. a name which is too long) is not a file we can serve either.
     std::error_code ec_status;
