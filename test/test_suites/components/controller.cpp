@@ -58,6 +58,17 @@ TEST_SUITE("controller - roundtrips")
         }
     }
 
+    TEST_CASE("A client controller can only be started once")
+    {
+        mc::controller::config cfg;
+        cfg.logger = spdlog::default_logger();
+        cfg.num_threads = 1;
+        mc::controller ctrl{cfg};
+
+        auto session = start(ctrl);
+        CHECK_THROWS_AS((void)start(ctrl), std::logic_error);
+    }
+
     // Note: These would technically belong into the TEST_CASE() below. However, for a currently unknown reason, these strings don't survive
     //       until the callbacks are invoked. This should certainly be investigated.
     constexpr auto cli_agent_str = "test-cli";

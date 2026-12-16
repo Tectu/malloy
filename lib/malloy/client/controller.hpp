@@ -31,6 +31,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 
 namespace boost::asio::ssl
 {
@@ -321,11 +322,26 @@ namespace malloy::client
         boost::asio::io_context* m_ioc{m_ioc_sm.get()};
         config m_cfg;
 
+        /**
+         * Start the controller.
+         *
+         * @note The controller and everything created through it (eg. websocket connections) must not be used anymore
+         *       once the returned session is gone.
+         *
+         * @throws std::logic_error if the controller was started already.
+         *
+         * @param ctrl The controller.
+         * @return The session. Requests are handled for as long as it is alive.
+         */
         [[nodiscard]]
         friend
         session
         start(controller& ctrl)
         {
+            // The session takes over the I/O context
+            if (!ctrl.m_ioc_sm)
+                throw std::logic_error{ "the controller was started already." };
+
             return session{ctrl.m_cfg, ctrl.m_tls_ctx, std::move(ctrl.m_ioc_sm)};
         }
 
