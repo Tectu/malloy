@@ -116,18 +116,6 @@ namespace malloy::websocket
             );
 		}
 
-		template<concepts::const_buffer_sequence Buff>
-		auto
-        write(const Buff& buffers) -> std::size_t
-		{
-			return std::visit(
-                [&buffers](auto& stream) mutable {
-                    return stream.write(buffers);
-                },
-                m_underlying_conn
-            );
-		}
-
 		template<concepts::dynamic_buffer Buff, detail::rw_completion_token Callback>
 		auto
         async_read(Buff& buff, Callback&& done)
@@ -135,18 +123,6 @@ namespace malloy::websocket
 			return std::visit(
                 [&buff, done = std::forward<Callback>(done)](auto& s) mutable {
                     return s.async_read(buff, std::forward<Callback>(done));
-                },
-                m_underlying_conn
-            );
-		}
-
-		template<concepts::dynamic_buffer Buff>
-		auto
-        read(Buff& buff, boost::beast::error_code& ec) -> std::size_t
-		{
-			return std::visit(
-                [&buff, &ec](auto& s) mutable {
-                    return s.read(buff, ec);
                 },
                 m_underlying_conn
             );
@@ -183,18 +159,6 @@ namespace malloy::websocket
                 // Note: The stream refers to the request until the operation completed, don't copy it into this closure
                 [&req, done = std::forward<decltype(done)>(done)](auto& s) mutable {
                     return s.async_accept(req, std::forward<decltype(done)>(done));
-                },
-                m_underlying_conn
-            );
-		}
-
-		template<typename Body, typename Fields>
-		auto
-        accept(const boost::beast::http::request<Body, Fields>& req) -> boost::beast::error_code
-		{
-			return std::visit(
-                [req](auto& s) {
-                    return s.accept(req);
                 },
                 m_underlying_conn
             );
