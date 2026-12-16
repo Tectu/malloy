@@ -136,10 +136,21 @@ listener::accept_loop()
         m_logger->trace("listener::accept_loop()");
 
         // The new connection gets its own strand.
+        // Note: Not bound by value because of GCC bug 124584 (GCC 15.1 to 15.3 and 16.1, fixed in 16.2): The object
+        //       behind the binding would be destroyed once too often, or never. Use the intended code again once those
+        //       are out of use.
+#if 0
         auto [ec, peer] = co_await m_acceptor.async_accept(
             boost::asio::make_strand(m_io_ctx),
             boost::asio::as_tuple(boost::asio::use_awaitable)
         );
+#else
+        auto accepted = co_await m_acceptor.async_accept(
+            boost::asio::make_strand(m_io_ctx),
+            boost::asio::as_tuple(boost::asio::use_awaitable)
+        );
+        auto& [ec, peer] = accepted;
+#endif
 
         // Check for errors
         if (ec) {

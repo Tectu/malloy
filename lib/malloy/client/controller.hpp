@@ -511,12 +511,24 @@ namespace malloy::client
             }
 
             // Look up the domain name
+            // Note: Not bound by value because of GCC bug 124584 (GCC 15.1 to 15.3 and 16.1, fixed in 16.2): The object
+            //       behind the binding would be destroyed once too often, or never. Use the intended code again once
+            //       those are out of use.
             boost::asio::ip::tcp::resolver resolver{ boost::asio::make_strand(*m_ioc) };
+#if 0
             const auto [ec_resolve, results] = co_await resolver.async_resolve(
                 host,
                 std::to_string(port),
                 boost::asio::as_tuple(boost::asio::use_awaitable)
             );
+#else
+            const auto resolved = co_await resolver.async_resolve(
+                host,
+                std::to_string(port),
+                boost::asio::as_tuple(boost::asio::use_awaitable)
+            );
+            const auto& [ec_resolve, results] = resolved;
+#endif
             if (ec_resolve)
                 co_return std::unexpected(ec_resolve);
 
