@@ -87,16 +87,27 @@ namespace malloy::server::http
                 parser.get().base() = m_header;
                 std::invoke(setup, parser.get().body());
 
-                // The body gets its own timeout. The one set for reading the header might have (nearly) expired by now.
-                boost::beast::get_lowest_layer(conn.derived().stream()).expires_after(std::chrono::seconds(30));
-
+                // Read the body piece by piece.
+                // The timeout applies to each piece rather than to the entire body: A large body or a slow connection
+                // may take its time, while a client which stops sending gets dropped. It's set anew in any case, the
+                // one set for reading the header might have (nearly) expired by now.
                 // Note: We're reading into the connection's buffer so that any data following the body (eg. pipelined requests) is not lost.
-                const auto [ec, bytes_transferred] = co_await boost::beast::http::async_read(
-                    conn.derived().m_stream,
-                    conn.m_buffer,
-                    parser,
-                    boost::asio::as_tuple(boost::asio::use_awaitable)
-                );
+                malloy::error_code ec;
+                parser.eager(true);
+                while (!parser.is_done()) {
+                    boost::beast::get_lowest_layer(conn.derived().stream()).expires_after(std::chrono::seconds(30));
+
+                    const auto [read_ec, bytes_transferred] = co_await boost::beast::http::async_read_some(
+                        conn.derived().m_stream,
+                        conn.m_buffer,
+                        parser,
+                        boost::asio::as_tuple(boost::asio::use_awaitable)
+                    );
+                    if (read_ec) {
+                        ec = read_ec;
+                        break;
+                    }
+                }
                 if (ec) {    // TODO: see #40
                     conn.m_logger->error("failed to read http request body: '{}'", ec.message());
 
@@ -390,17 +401,28 @@ namespace malloy::server::http
 
             m_response_started = true;
 
-            // Set the timeout.
-            // The one set for reading the request also covered the time the handler took. A write started after the
-            // timeout expired fails right away and the client would never receive the response.
-            boost::beast::get_lowest_layer(derived().stream()).expires_after(std::chrono::seconds(30));
+            // Write the message piece by piece.
+            // The timeout applies to each piece rather than to the entire message: A large body (eg. a file) or a slow
+            // connection may take its time, while a client which stops receiving gets dropped. It's set anew in any
+            // case: The one set for reading the request also covered the time the handler took. A write started
+            // after the timeout expired fails right away and the client would never receive the response.
+            boost::beast::http::serializer<isRequest, Body, Fields> serializer{ msg };
+            malloy::error_code ec;
+            std::size_t bytes_transferred = 0;
+            while (!serializer.is_done()) {
+                boost::beast::get_lowest_layer(derived().stream()).expires_after(std::chrono::seconds(30));
 
-            // Write the message
-            const auto [ec, bytes_transferred] = co_await boost::beast::http::async_write(
-                derived().m_stream,
-                msg,
-                boost::asio::as_tuple(boost::asio::use_awaitable)
-            );
+                const auto [write_ec, bytes_written] = co_await boost::beast::http::async_write_some(
+                    derived().m_stream,
+                    serializer,
+                    boost::asio::as_tuple(boost::asio::use_awaitable)
+                );
+                bytes_transferred += bytes_written;
+                if (write_ec) {
+                    ec = write_ec;
+                    break;
+                }
+            }
             m_logger->trace("write(): bytes written: {}", bytes_transferred);
 
             // Check for errors
