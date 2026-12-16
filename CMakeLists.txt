@@ -23,6 +23,10 @@ option(MALLOY_FEATURE_SERVER "Whether to build the server"     ON)
 option(MALLOY_FEATURE_HTML   "Whether to enable HTML features" ON)
 option(MALLOY_FEATURE_TLS    "Whether to enable TLS features"  OFF)
 
+# Only treat warnings as errors by default when building malloy itself. A project which pulls in the sources (eg. via
+# FetchContent) must not fail to build because its compiler knows more warnings than the ones malloy was tested with.
+option(MALLOY_WARNINGS_AS_ERRORS "Whether to treat compiler warnings as errors" ${PROJECT_IS_TOP_LEVEL})
+
 # Settings
 set(MALLOY_WIN32_WINNT "0x0A00")
 
@@ -83,6 +87,7 @@ message(STATUS "  Build:")
 message(STATUS "    Examples      : " ${MALLOY_BUILD_EXAMPLES})
 message(STATUS "    Tests         : " ${MALLOY_BUILD_TESTS})
 message(STATUS "    Library Type  : " ${MALLOY_LIBRARY_TYPE})
+message(STATUS "    Werror        : " ${MALLOY_WARNINGS_AS_ERRORS})
 message(STATUS "")
 message(STATUS "  Features:")
 message(STATUS "    Client        : " ${MALLOY_FEATURE_CLIENT})

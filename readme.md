@@ -247,11 +247,12 @@ Where `my_application` is your application (or library) target that should consu
 Various `cmake` options are available to control the build:
 
 ### Build
-| Option                  | Default | Description                                                                         |
-|-------------------------|---------|-------------------------------------------------------------------------------------|
-| `MALLOY_BUILD_EXAMPLES` | `ON`    | Whether to build examples.                                                          |
-| `MALLOY_BUILD_TESTS`    | `ON`    | Whether to build the test suite(s).                                                 |
-| `MALLOY_BUILD_SHARED`   | `OFF`   | Whether to build shared libraries. If set to `OFF`, static libraries will be built. |
+| Option                      | Default | Description                                                                                                |
+|-----------------------------|---------|------------------------------------------------------------------------------------------------------------|
+| `MALLOY_BUILD_EXAMPLES`     | `ON`    | Whether to build examples.                                                                                 |
+| `MALLOY_BUILD_TESTS`        | `ON`    | Whether to build the test suite(s).                                                                        |
+| `MALLOY_BUILD_SHARED`       | `OFF`   | Whether to build shared libraries. If set to `OFF`, static libraries will be built.                        |
+| `MALLOY_WARNINGS_AS_ERRORS` | `ON`    | Whether to treat compiler warnings as errors. Defaults to `OFF` if malloy is not the top-level project.   |
 
 ### Features
 | Option                  | Default | Description                                                         |

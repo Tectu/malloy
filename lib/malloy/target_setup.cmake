@@ -17,7 +17,7 @@ function(malloy_target_common_setup TARGET)
             ${TARGET} 
             PRIVATE 
                 /W4
-                /WX
+                $<$<BOOL:${MALLOY_WARNINGS_AS_ERRORS}>:/WX>
                 /external:anglebrackets # Disable warnings for dependencies
                 /external:W0
             )
@@ -28,7 +28,7 @@ function(malloy_target_common_setup TARGET)
                 -Wall 
                 -Wextra 
                 -Wpedantic 
-                -Werror
+                $<$<BOOL:${MALLOY_WARNINGS_AS_ERRORS}>:-Werror>
             )
     endif()
 
