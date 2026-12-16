@@ -39,7 +39,8 @@ namespace malloy::http
             }
 
             // Host
-            host = url.host();
+            // Note: Without the brackets of an IPv6 address
+            host = url.host_address();
 
             // Port
             port = url.port_number();
@@ -64,10 +65,12 @@ namespace malloy::http
                 target = "/";
         }
 
-        // ToDo: Does host need to stay alive?!
-
         request<Body> req(method_, host, port, target);
         req.use_tls(use_tls);
+
+        // The Host header field carries the port unless it's the default port of the scheme
+        const bool is_default_port = (port == (use_tls ? 443 : 80));
+        req.set(field::host, host_field(host, is_default_port ? 0 : port));
 
         return req;
     }

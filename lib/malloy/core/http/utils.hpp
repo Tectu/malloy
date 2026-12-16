@@ -6,6 +6,7 @@
 #include <boost/beast/core/string.hpp>
 #include <boost/beast/http/message.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -80,6 +81,37 @@ namespace malloy::http
         }
         if (ret.empty() || decoded.ends_with('/'))
             ret += '/';
+
+        return ret;
+    }
+
+    /**
+     * Assemble the value of the Host header field.
+     *
+     * @param host The host name or IP address. An IPv6 address gets enclosed in brackets (if it isn't already).
+     * @param port The port. Zero leaves it out (which stands for the default port of the scheme).
+     * @return The value of the header field.
+     */
+    [[nodiscard]]
+    inline
+    std::string
+    host_field(const std::string_view host, const std::uint16_t port)
+    {
+        std::string ret;
+
+        // IPv6 address
+        if (host.find(':') != std::string_view::npos && !host.starts_with('[')) {
+            ret += '[';
+            ret += host;
+            ret += ']';
+        }
+        else
+            ret += host;
+
+        if (port != 0) {
+            ret += ':';
+            ret += std::to_string(port);
+        }
 
         return ret;
     }

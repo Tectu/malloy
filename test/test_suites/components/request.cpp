@@ -27,6 +27,25 @@ TEST_SUITE("components - request")
             
             CHECK(req.target() == target);
         }
+
+        SUBCASE("host and Host header field")
+        {
+            const request with_port{method::get, "example.com", 8080, target};
+            CHECK_EQ(with_port.host(), "example.com");
+            CHECK_EQ(with_port.port(), 8080);
+            CHECK_EQ(with_port[field::host], "example.com:8080");
+
+            const request default_port{method::get, "example.com", 80, target};
+            CHECK_EQ(default_port.host(), "example.com");
+            CHECK_EQ(default_port[field::host], "example.com");
+
+            // An IPv6 address is accepted with and without brackets
+            for (const std::string_view host : { "::1", "[::1]" }) {
+                const request ipv6{method::get, host, 8080, target};
+                CHECK_EQ(ipv6.host(), "::1");
+                CHECK_EQ(ipv6[field::host], "[::1]:8080");
+            }
+        }
     }
 
 
@@ -45,4 +64,3 @@ TEST_SUITE("components - request")
         CHECK_EQ(mreq.cookies().at("data"), "YWJj==");
     }
 }
-

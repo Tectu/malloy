@@ -418,9 +418,8 @@ namespace malloy::client
                     m_cfg.body_limit
                 );
 
-                // Set SNI hostname (many hosts need this to handshake successfully)
-                auto ec = conn->set_hostname(req.base()[malloy::http::field::host]);
-                if (ec)
+                // Set the hostname for SNI (many hosts need this to handshake successfully) and the certificate verification
+                if (const auto ec = set_tls_hostname(conn->stream().native_handle(), req.host()); ec)
                     co_return std::unexpected(ec);
 
                 // Run

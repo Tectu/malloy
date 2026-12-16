@@ -7,6 +7,7 @@
 #include "../utils.hpp"
 #include "../detail/async_mutex.hpp"
 #include "../http/request.hpp"
+#include "../http/utils.hpp"
 #include "../websocket/stream.hpp"
 
 #include <boost/asio/any_io_executor.hpp>
@@ -17,7 +18,6 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/core/error.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
-#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include <atomic>
@@ -421,7 +421,7 @@ namespace malloy::websocket
 
             // The value of the Host HTTP header during the WebSocket handshake.
             // See https://tools.ietf.org/html/rfc7230#section-5.4
-            const std::string host = fmt::format("{}:{}", host_name.empty() ? ep.address().to_string() : host_name, ep.port());
+            const std::string host = malloy::http::host_field(host_name.empty() ? ep.address().to_string() : host_name, ep.port());
 
 #if MALLOY_FEATURE_TLS
             // Perform the TLS handshake

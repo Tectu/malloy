@@ -59,6 +59,10 @@ namespace malloy::client::http
             // Get the executor
             auto executor = co_await boost::asio::this_coro::executor;
 
+            // We need to know where to connect to
+            if (req.host().empty())
+                co_return std::unexpected(boost::system::errc::make_error_code(boost::system::errc::invalid_argument));
+
             // Look up the domain name
             // Note: Not bound by value because of GCC bug 124584 (GCC 15.1 to 15.3 and 16.1, fixed in 16.2): The object
             //       behind the binding would be destroyed once too often, or never. Use the intended code again once
@@ -66,13 +70,13 @@ namespace malloy::client::http
             auto resolver = boost::asio::ip::tcp::resolver{ executor };
 #if 0
             const auto [ec1, results] = co_await resolver.async_resolve(
-                req.base()[malloy::http::field::host],
+                req.host(),
                 std::to_string(req.port()),
                 boost::asio::as_tuple(boost::asio::use_awaitable)
             );
 #else
             const auto resolved = co_await resolver.async_resolve(
-                req.base()[malloy::http::field::host],
+                req.host(),
                 std::to_string(req.port()),
                 boost::asio::as_tuple(boost::asio::use_awaitable)
             );

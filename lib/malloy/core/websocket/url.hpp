@@ -44,7 +44,8 @@ namespace malloy::websocket
             }
 
             // Host
-            ep.host = url.host();
+            // Note: Without the brackets of an IPv6 address
+            ep.host = url.host_address();
 
             // Port
             ep.port = url.port_number();

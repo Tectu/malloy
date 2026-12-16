@@ -69,6 +69,11 @@ namespace
             resp.body() = "tea";
             return resp;
         });
+        ctx.router().add(malloy::http::method::get, "/host", [](const auto& req) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.body() = std::string{ std::string_view{ req[malloy::http::field::host] } };
+            return resp;
+        });
         ctx.router().add(malloy::http::method::get, "/large", [](auto&&) {
             malloy::http::response<> resp{ malloy::http::status::ok };
             resp.body() = std::string(200'000, 'x');
@@ -119,6 +124,42 @@ TEST_SUITE("client - requests")
             CHECK_EQ(rec->body_for_status, 418);
             CHECK_EQ(rec->setup_body_status, 418);
             CHECK_EQ(rec->field, "yes");
+        });
+    }
+
+    TEST_CASE("Host header field carries the port")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr std::uint16_t port = 25167;
+
+            auto server_session = start(make_server(port));
+            mc::controller ctrl{ client_config() };
+            auto client_session = start(ctrl);
+
+            SUBCASE("URL")
+            {
+                const auto resp = co_await ctrl.http_request(url(port, "/host"));
+                REQUIRE(resp);
+                CHECK_EQ(resp->body(), std::string{ addr } + ":" + std::to_string(port));
+            }
+
+            SUBCASE("assembled request")
+            {
+                const malloy::http::request<> req{ malloy::http::method::get, addr, port, "/host" };
+                const auto resp = co_await ctrl.http_request(req);
+                REQUIRE(resp);
+                CHECK_EQ(resp->body(), std::string{ addr } + ":" + std::to_string(port));
+            }
+
+            SUBCASE("request without host")
+            {
+                malloy::http::request<> req;
+                req.method(malloy::http::method::get);
+                req.target("/host");
+                const auto resp = co_await ctrl.http_request(req);
+                REQUIRE_FALSE(resp);
+                CHECK_EQ(resp.error(), boost::system::errc::invalid_argument);
+            }
         });
     }
 

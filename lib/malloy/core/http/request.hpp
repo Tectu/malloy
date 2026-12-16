@@ -6,6 +6,8 @@
 
 #include <boost/beast/http/string_body.hpp>
 
+#include <cstdint>
+#include <string>
 #include <unordered_map>
 
 namespace malloy::http
@@ -26,18 +28,26 @@ namespace malloy::http
         /**
          * Constructor.
          *
+         * @note The Host header field carries the port unless it is 80 or 443. The scheme is not known here: Set the
+         *       header field yourself when using one of these with the other scheme (eg. HTTPS on port 80).
+         *
          * @param method_ The HTTP method
-         * @param host The host to connect to.
+         * @param host The host to connect to (name or IP address).
          * @param port The port at which the host serves requests.
          * @param target_ The target.
          */
         request(http::method method_, std::string_view host, const std::uint16_t port, std::string_view target_) :
             m_port(port)
         {
+            // An IPv6 address may come with or without brackets
+            if (host.starts_with('[') && host.ends_with(']'))
+                host = host.substr(1, host.size() - 2);
+            m_host = host;
+
             msg_t::version(11);
             msg_t::method(method_);
             msg_t::target(target_);
-            msg_t::set(http::field::host, host);
+            msg_t::set(http::field::host, host_field(m_host, (port == 80 || port == 443) ? 0 : port));
         }
 
         /**
@@ -128,6 +138,21 @@ namespace malloy::http
         }
 
         /**
+         * Retrieve the host to connect to.
+         *
+         * @details This is the plain host name or IP address. Unlike the Host header field it carries no port and an
+         *          IPv6 address is not enclosed in brackets.
+         *
+         * @return The host.
+         */
+        [[nodiscard]]
+        const std::string&
+        host() const noexcept
+        {
+            return m_host;
+        }
+
+        /**
          * Retrieve the port.
          *
          * @return The port.
@@ -187,6 +212,7 @@ namespace malloy::http
 
     private:
         bool m_use_tls = false;
+        std::string m_host;
         std::uint16_t m_port = 0;
         std::unordered_map<std::string, std::string> m_cookies;
     };
