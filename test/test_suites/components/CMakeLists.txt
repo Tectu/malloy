@@ -6,6 +6,7 @@ target_sources(
     PRIVATE
         async_mutex.cpp
         auth_basic.cpp
+        http_cookie.cpp
         http_generator.cpp
         http_sessions_manager.cpp
         http_sessions_storage_memory.cpp

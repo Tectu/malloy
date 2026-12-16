@@ -17,7 +17,11 @@ cookie::to_string() const
             return c == ';' || std::iscntrl(static_cast<unsigned char>(c));
         });
     };
-    if (!valid(name) || name.find('=') != std::string::npos || !valid(value) || !valid(expires) || !valid(domain) || !valid(path.string()))
+
+    // Note: Streaming the path itself would put it in quotes (and use backslashes on Windows)
+    const std::string path_str = path.generic_string();
+
+    if (!valid(name) || name.find('=') != std::string::npos || !valid(value) || !valid(expires) || !valid(domain) || !valid(path_str))
         throw std::invalid_argument("cookie contains invalid characters.");
 
     std::ostringstream ss;
@@ -33,8 +37,8 @@ cookie::to_string() const
     if (!domain.empty())
         ss << "Domain=" << domain << ";";
 
-    if (!path.empty())
-        ss << "Path=" << path << ";";
+    if (!path_str.empty())
+        ss << "Path=" << path_str << ";";
 
     ss << "SameSite=";
     switch (same_site) {
