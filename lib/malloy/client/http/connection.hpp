@@ -99,6 +99,10 @@ namespace malloy::client::http
             if (ec_write)
                 co_return std::unexpected(ec_write);
 
+            // The response to a HEAD request never has a body, whatever its header fields say
+            if (req.method() == malloy::http::method::head)
+                m_parser.skip(true);
+
             // Read the response header
             // Note: The buffer is shared with reading the body as it may hold (part of) the body already.
             boost::beast::flat_buffer buffer;

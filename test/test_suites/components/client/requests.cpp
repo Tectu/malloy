@@ -122,6 +122,24 @@ TEST_SUITE("client - requests")
         });
     }
 
+    TEST_CASE("HEAD request")
+    {
+        co_spawn([]() -> malloy::awaitable<void> {
+            constexpr std::uint16_t port = 25166;
+
+            auto server_session = start(make_server(port));
+            mc::controller ctrl{ client_config() };
+            auto client_session = start(ctrl);
+
+            // The header announces a body which is never sent
+            const auto resp = co_await ctrl.http_request(malloy::http::method::head, url(port, "/large"));
+            REQUIRE_MESSAGE(resp, resp.error().message());
+            CHECK_EQ(resp->result(), malloy::http::status::ok);
+            CHECK_EQ((*resp)[malloy::http::field::content_length], "200000");
+            CHECK(resp->body().empty());
+        });
+    }
+
     TEST_CASE("response body which does not arrive together with the header")
     {
         co_spawn([]() -> malloy::awaitable<void> {
