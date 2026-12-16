@@ -48,6 +48,9 @@ namespace malloy::server
          * @param router The router to use.
          * @param http_doc_root The path to the HTTP doc root.
          * @param connection_cfg The configuration for HTTP connections.
+         *
+         * @throws std::invalid_argument if a logger is missing.
+         * @throws std::system_error if the acceptor can't be set up (eg. the port is in use).
          */
         listener(
             std::shared_ptr<spdlog::logger> logger,

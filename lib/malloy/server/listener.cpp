@@ -9,7 +9,9 @@
 
 #include <chrono>
 #include <exception>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 using namespace malloy;
 using namespace malloy::server;
@@ -72,36 +74,34 @@ listener::listener(
     if (!m_connection_logger)
         throw std::invalid_argument("did not receive a valid connection logger instance.");
 
+    // Setting up the acceptor might fail (eg. the port is in use). There is no point in a listener which can't accept
+    // connections: Let the caller know.
+    // Note: The acceptor gets closed by its destructor.
+    const auto fail = [this](const std::string& what, const boost::beast::error_code& error) {
+        m_logger->critical("listener::listener(): {}: {}", what, error.message());
+
+        throw std::system_error{ error, what };
+    };
+
     // Open the acceptor
     m_acceptor.open(endpoint.protocol(), ec);
-    if (ec) {
-        m_logger->critical("listener::listener(): could not open acceptor: {}", ec.message());
-        return;
-    }
+    if (ec)
+        fail("could not open acceptor", ec);
 
     // Allow address reuse
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
-    if (ec) {
-        m_logger->critical("listener::listener(): could not set option to allow address reuse: {}", ec.message());
-        m_acceptor.close(ec);
-        return;
-    }
+    if (ec)
+        fail("could not set option to allow address reuse", ec);
 
     // Bind to the server address
     m_acceptor.bind(endpoint, ec);
-    if (ec) {
-        m_logger->critical("could not bind to end-point: {}", ec.message());
-        m_acceptor.close(ec);
-        return;
-    }
+    if (ec)
+        fail("could not bind to end-point", ec);
 
     // Start listening for connections
     m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
-    if (ec) {
-        m_logger->critical("could not start listening: {}", ec.message());
-        m_acceptor.close(ec);
-        return;
-    }
+    if (ec)
+        fail("could not start listening", ec);
 }
 
 // Start accepting incoming connections
@@ -110,7 +110,7 @@ listener::run()
 {
     m_logger->trace("listener::run()");
 
-    // Setting up the acceptor failed (the constructor logged why). Don't spin on accept errors.
+    // Don't spin on accept errors
     if (!m_acceptor.is_open()) {
         m_logger->critical("listener::run(): acceptor is not open, not accepting any connections.");
         return;

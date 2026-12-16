@@ -8,6 +8,7 @@
 #include <memory>
 #include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace boost::asio::ssl
 {
@@ -43,7 +44,7 @@ namespace malloy::server
             std::shared_ptr<spdlog::logger> connection_logger;
 
             /**
-             * The interface to bind to.
+             * The interface to bind to (an IP address).
              */
             std::string interface = "127.0.0.1";
 
@@ -146,6 +147,15 @@ namespace malloy::server
             std::unique_ptr<boost::asio::ssl::context> m_tls_ctx;
         #endif
 
+        /**
+         * Start the server.
+         *
+         * @throws std::system_error if the server can't listen on the configured interface and port (eg. the interface
+         *         is not a valid address or the port is in use). The routing context can't be used anymore afterwards.
+         *
+         * @param ctrl The routing context.
+         * @return The session. The server runs for as long as it is alive.
+         */
         [[nodiscard("ignoring result will cause the server to instantly stop")]]
         friend
         session
@@ -154,6 +164,15 @@ namespace malloy::server
             // Log
             ctrl.m_cfg.logger->debug("starting server.");
             auto ioc = std::make_unique<boost::asio::io_context>();
+
+            // The interface to listen on
+            boost::system::error_code ec;
+            const auto address = boost::asio::ip::make_address(ctrl.m_cfg.interface, ec);
+            if (ec) {
+                ctrl.m_cfg.logger->critical("invalid interface \"{}\": {}", ctrl.m_cfg.interface, ec.message());
+
+                throw std::system_error{ ec, "invalid interface" };
+            }
 
             // Create the listener
             auto l = std::make_shared<malloy::server::listener>(
@@ -165,7 +184,7 @@ namespace malloy::server
 #else
                 nullptr,
 #endif
-                boost::asio::ip::tcp::endpoint{boost::asio::ip::make_address(ctrl.m_cfg.interface), ctrl.m_cfg.port},
+                boost::asio::ip::tcp::endpoint{address, ctrl.m_cfg.port},
                 std::make_shared<class router>(std::move(ctrl.m_router)),
                 std::make_shared<std::filesystem::path>(ctrl.m_cfg.doc_root),
                 http::connection_config{

@@ -71,6 +71,35 @@ TEST_SUITE("controller - roundtrips")
         CHECK_FALSE(spdlog::get("connection"));
     }
 
+    TEST_CASE("start() reports a server which can't listen")
+    {
+        ms::routing_context::config cfg;
+        cfg.logger = spdlog::default_logger();
+        cfg.port = 25172;
+
+        SUBCASE("interface is not an address")
+        {
+            cfg.interface = "localhost";
+
+            CHECK_THROWS_AS((void)start(ms::routing_context{cfg}), std::system_error);
+        }
+
+        SUBCASE("address of somebody else")
+        {
+            // Note: Reserved for documentation (RFC 5737), no interface has this address
+            cfg.interface = "192.0.2.1";
+
+            CHECK_THROWS_AS((void)start(ms::routing_context{cfg}), std::system_error);
+        }
+
+        SUBCASE("regular")
+        {
+            cfg.interface = "127.0.0.1";
+
+            CHECK_NOTHROW((void)start(ms::routing_context{cfg}));
+        }
+    }
+
     TEST_CASE("A client controller can only be started once")
     {
         mc::controller::config cfg;
