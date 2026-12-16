@@ -45,6 +45,11 @@ TEST_SUITE("components - auth - basic")
         CHECK_FALSE(is_authed(policy, "Basic :pass"));
         CHECK_FALSE(is_authed(policy, "Bearer user:pass"));
 
+        // The scheme is case-insensitive
+        CHECK(is_authed(policy, "basic user:pass"));
+        CHECK(is_authed(policy, "BASIC user:pass"));
+        CHECK_FALSE(is_authed(policy, "basic user:wrong"));
+
         boost::beast::http::request_header<> hdr;
         const auto resp = policy(hdr);
         REQUIRE(resp);

@@ -4,9 +4,13 @@
 #include "../../core/http/response.hpp"
 #include "../../core/http/generator.hpp"
 
+#include <boost/beast/core/string.hpp>
 #include <fmt/format.h>
 
-#include <iostream>
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace malloy::server::http::auth
 {
@@ -122,7 +126,8 @@ namespace malloy::server::http::auth
 
             // Don't use short-circuit evaluation or regular string comparison: The response time must not depend on how much of the
             // credentials is correct.
-            const bool method_ok = auth_details.method == "Basic";
+            // Note: The scheme is case-insensitive (RFC 7235)
+            const bool method_ok = boost::beast::iequals(auth_details.method, "Basic");
             const bool username_ok = detail::constant_time_equals(auth_details.username, m_username);
             const bool password_ok = detail::constant_time_equals(auth_details.password, m_password);
             if (!(method_ok & username_ok & password_ok))
