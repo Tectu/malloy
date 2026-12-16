@@ -562,6 +562,52 @@ TEST_SUITE("server - requests")
         CHECK(resp.ends_with("\r\n\r\n"));
     }
 
+    TEST_CASE("HEAD requests are served by GET routes")
+    {
+        constexpr std::uint16_t port = 25161;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/get", [](auto&&) {
+            return make_response("this is the body");
+        });
+        ctx.router().add(malloy::http::method::get, "/both", [](auto&&) {
+            return make_response("GET");
+        });
+        ctx.router().add(malloy::http::method::head, "/both", [](auto&&) {
+            malloy::http::response<> resp{ malloy::http::status::ok };
+            resp.set("X-Route", "HEAD");
+            return resp;
+        });
+        ctx.router().add(malloy::http::method::post, "/post", [](auto&&) {
+            return make_response("POST");
+        });
+        auto session = start(std::move(ctx));
+
+        const auto head = [](const std::string_view target) {
+            return raw_request(port, "HEAD " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        SUBCASE("same header as for GET, without the body")
+        {
+            const auto resp = head("/get");
+            REQUIRE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_NE(resp.find("Content-Length: 16\r\n"), std::string::npos);
+            CHECK(resp.ends_with("\r\n\r\n"));
+        }
+
+        SUBCASE("a HEAD route takes precedence")
+        {
+            const auto resp = head("/both");
+            REQUIRE(resp.starts_with("HTTP/1.1 200"));
+            CHECK_NE(resp.find("X-Route: HEAD\r\n"), std::string::npos);
+        }
+
+        SUBCASE("only GET routes")
+        {
+            CHECK_FALSE(head("/post").starts_with("HTTP/1.1 200"));
+        }
+    }
+
     TEST_CASE("file serving")
     {
         constexpr std::uint16_t port = 25139;

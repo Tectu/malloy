@@ -636,6 +636,24 @@ namespace malloy::server
         }
 
         /**
+         * Find the HTTP endpoint responsible for a request.
+         *
+         * @param header The request header.
+         * @return The first endpoint matching the request (nullptr if there is none).
+         */
+        [[nodiscard]]
+        const endpoint_http*
+        find_http_endpoint(const request_header& header) const
+        {
+            for (const auto& ep : *m_endpoints_http) {
+                if (ep->matches(header))
+                    return ep.get();
+            }
+
+            return nullptr;
+        }
+
+        /**
          * Handle an HTTP request.
          *
          * @tparam Connection
@@ -664,11 +682,17 @@ namespace malloy::server
             const http::request_generator_t gen{ req };
 
             // Check routes
-            for (const auto& ep : *m_endpoints_http) {
-                // Check match
-                if (!ep->matches(header))
-                    continue;
+            const endpoint_http* ep = find_http_endpoint(header);
 
+            // A HEAD request without a route of its own is served by the route for GET requests.
+            // Note: The response is the one for a GET request, the body gets dropped when sending it.
+            if (!ep && header.method() == malloy::http::method::head) {
+                auto get_header = header;
+                get_header.method(malloy::http::method::get);
+                ep = find_http_endpoint(get_header);
+            }
+
+            if (ep) {
                 // Generate the response for the request
                 auto resp = co_await ep->handle(gen, connection);
                 if (resp) {
