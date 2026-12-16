@@ -83,10 +83,6 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
         if (rel_path.find('\0') != std::string_view::npos)
             return bad_request("resource path must not contain NUL bytes");
 
-        // Check for relative paths
-        if (rel_path.find("..") != std::string::npos)
-            return bad_request("resource path must not contain \"..\"");
-
         // Drop leading slash, if any
         if (rel_path.starts_with("/"))
             rel_path = rel_path.substr(1);
@@ -96,15 +92,23 @@ generator::file(const std::filesystem::path& storage_base_path, std::string_view
     // would replace the storage base path entirely.
     const std::filesystem::path& path = storage_base_path / std::filesystem::path{ rel_path }.relative_path();
 
-    // Don't serve hidden files & directories (eg. ".git" or ".env"). The only exception is ".well-known" (RFC 8615).
     for (const auto& segment : std::filesystem::path{ rel_path }) {
         const auto str = segment.u8string();    // native() is a wstring on Windows
+
+        // Check for relative paths
+        // Note: Only entire segments. A name may contain ".." (eg. "a..b.txt").
+        if (str == u8"..")
+            return bad_request("resource path must not contain \"..\"");
+
+        // Don't serve hidden files & directories (eg. ".git" or ".env"). The only exception is ".well-known" (RFC 8615).
         if (str.starts_with(u8'.') && str != u8".well-known")
             return not_found(rel_path);
     }
 
     // Check whether this is a valid file path
-    if (!std::filesystem::is_regular_file(path))
+    // Note: A path whose status can't be determined (eg. a name which is too long) is not a file we can serve either.
+    std::error_code ec_status;
+    if (!std::filesystem::is_regular_file(path, ec_status))
         return not_found(rel_path);
 
     // Make sure that the file is actually located inside the storage base path (it might be a symlink pointing elsewhere)

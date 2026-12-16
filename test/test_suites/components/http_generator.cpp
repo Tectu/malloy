@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 using namespace malloy::http;
 
@@ -67,6 +68,41 @@ TEST_SUITE("components - http - generator")
 
             REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
             CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::bad_request);
+        }
+
+        SUBCASE("rejects relative path traversal in any segment")
+        {
+            std::filesystem::create_directories(base / "sub");
+
+            for (const auto& p : { "/sub/../index.html", "/sub/..", "..", "/sub/../../secret.txt" }) {
+                auto r = generator::file(base, p);
+
+                REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
+                CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::bad_request);
+            }
+        }
+
+        SUBCASE("serves file with dots in its name")
+        {
+            std::ofstream{ base / "a..b.html" } << "inside";
+            std::ofstream{ base / "c...html" } << "inside";
+
+            for (const auto& p : { "/a..b.html", "/c...html" }) {
+                auto r = generator::file(base, p);
+
+                REQUIRE(std::holds_alternative<response<boost::beast::http::file_body>>(r));
+                CHECK_EQ(std::get<response<boost::beast::http::file_body>>(r).status(), status::ok);
+            }
+        }
+
+        SUBCASE("path the file system refuses")
+        {
+            // Longer than any file name can be
+            generator::file_response r;
+            CHECK_NOTHROW(r = generator::file(base, "/" + std::string(5000, 'a')));
+
+            REQUIRE(std::holds_alternative<response<boost::beast::http::string_body>>(r));
+            CHECK_EQ(std::get<response<boost::beast::http::string_body>>(r).status(), status::not_found);
         }
 
         SUBCASE("rejects NUL bytes")
