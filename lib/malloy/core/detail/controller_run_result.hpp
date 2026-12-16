@@ -72,8 +72,10 @@ namespace malloy::detail
         controller_run_result(const controller_run_result&) = delete;
         controller_run_result(controller_run_result&&) noexcept = default;
 
+        // Note: Not move-assignable. The assignee would have to stop its I/O context and join its threads first, the
+        //       defaulted operator destroyed the running threads instead (which terminates the process).
         controller_run_result& operator=(const controller_run_result&) = delete;
-        controller_run_result& operator=(controller_run_result&&) noexcept = default;
+        controller_run_result& operator=(controller_run_result&&) = delete;
 
         /**
          * Destructor.
