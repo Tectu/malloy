@@ -640,6 +640,39 @@ TEST_SUITE("server - requests")
         CHECK(get("/apix").ends_with("\r\n\r\nmain"));
     }
 
+    TEST_CASE("routes match targets with a query string")
+    {
+        constexpr std::uint16_t port = 25160;
+
+        auto ctx = make_ctx(port);
+        ctx.router().add(malloy::http::method::get, "/plain", [](const auto& req) {
+            return make_response(std::string{ std::string_view{ req.target() } });
+        });
+        ctx.router().add(malloy::http::method::get, R"(/query\?id=(\d+))", [](const auto&, const std::vector<std::string>& captures) {
+            return make_response("id " + captures.at(0));
+        });
+        ctx.router().add(malloy::http::method::get, R"(/item/(.*))", [](const auto&, const std::vector<std::string>& captures) {
+            return make_response("item " + captures.at(0));
+        });
+        auto session = start(std::move(ctx));
+
+        const auto get = [](const std::string_view target) {
+            return raw_request(port, "GET " + std::string{ target } + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        };
+
+        // A query string does not keep a route from matching. The handler still gets to see it.
+        CHECK(get("/plain").ends_with("\r\n\r\n/plain"));
+        CHECK(get("/plain?").ends_with("\r\n\r\n/plain?"));
+        CHECK(get("/plain?foo=bar").ends_with("\r\n\r\n/plain?foo=bar"));
+
+        // The query string is not part of the match
+        CHECK_FALSE(get("/query?id=42").starts_with("HTTP/1.1 200"));
+
+        // The capture groups never contain the query string
+        CHECK(get("/item/abc").ends_with("\r\n\r\nitem abc"));
+        CHECK(get("/item/abc?foo=bar").ends_with("\r\n\r\nitem abc"));
+    }
+
     TEST_CASE("route handlers can be coroutines")
     {
         constexpr std::uint16_t port = 25151;

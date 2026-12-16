@@ -4,6 +4,7 @@
 #include "type_traits.hpp"
 #include "../../core/awaitable.hpp"
 #include "../../core/http/response.hpp"
+#include "../../core/http/utils.hpp"
 #include "../../core/type_traits.hpp"
 
 #include <cassert>
@@ -58,8 +59,9 @@ namespace malloy::server
         bool
         matches_resource(const req_header_t& req) const override
         {
+            std::cmatch captures;
 
-            return std::regex_match(req.target().begin(), req.target().end(), resource_base);
+            return match(req, captures);
         }
 
         [[nodiscard]]
@@ -93,6 +95,28 @@ namespace malloy::server
         }
 
     private:
+        /**
+         * Match the resource path of a request.
+         *
+         * @details The regex is matched against the path of the target only: Query string and fragment are not part
+         *          of it. This way a route for "/foo" also handles "/foo?bar=1", and the capture groups never contain
+         *          the query string. Handlers find the query string in the target of the request.
+         *
+         * @note The capture groups refer to the target of the request.
+         *
+         * @param req The request header.
+         * @param captures Where to store the capture groups.
+         * @return Whether the path matches.
+         */
+        [[nodiscard]]
+        bool
+        match(const req_header_t& req, std::cmatch& captures) const
+        {
+            const std::string_view path = malloy::http::resource_string(req);
+
+            return std::regex_match(path.data(), path.data() + path.size(), captures, resource_base);
+        }
+
         [[nodiscard]]
         awaitable<void>
         handle_req(const auto& req, const http::connection_t& conn) const
@@ -101,11 +125,8 @@ namespace malloy::server
             //       coroutine relies on them staying alive until it completed.
             std::optional<Response> resp;
             if constexpr (WantsCapture) {
-                std::smatch url_matches;
-                std::string url{ req.target() };
-                std::regex_match(url, url_matches, resource_base);
-
-                if (url_matches.empty()) {
+                std::cmatch url_matches;
+                if (!match(req, url_matches)) {
                     throw std::logic_error{
                         R"(endpoint_http_regex passed request which does not match: )" +
                         std::string{req.target()} };

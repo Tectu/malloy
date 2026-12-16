@@ -3,6 +3,9 @@
 #include <malloy/server/routing_context.hpp>
 #include <malloy/server/routing/router.hpp>
 
+#include <boost/url/parse.hpp>
+#include <boost/url/url_view.hpp>
+
 #include <iostream>
 
 int main()
@@ -60,12 +63,15 @@ int main()
             return resp;
         });
 
-        // A regex route with two capturing groups
-        router.add(method::get, R"(^/regex\?one=(\w+)&two=(\w+)$)", [](const auto& req, const std::vector<std::string>& captures) {
+        // A regex route reading the query string
+        // Note: Routes match the resource path only. The query string is in the target of the request.
+        router.add(method::get, "^/query$", [](const auto& req) {
             std::string body;
-            body += "captures:\n";
-            for (std::size_t i = 0; i < captures.size(); i++)
-                body += "  " + std::to_string(i) + ": " + captures[i] + "\n";
+            body += "query parameters:\n";
+            if (const auto target = boost::urls::parse_origin_form(req.target()); target) {
+                for (const auto& param : target->params())
+                    body += "  " + param.key + ": " + param.value + "\n";
+            }
 
             response resp{ status::ok };
             resp.body() = body;

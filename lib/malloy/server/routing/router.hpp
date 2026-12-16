@@ -332,6 +332,10 @@ namespace malloy::server
          *  Must satisfy request_filter @ref route_concepts
          * @tparam Func invoked on a request to the specified target with the specified method. 
          *  Must satisfy route_handler @ref route_concepts. May be a coroutine (returning a malloy::awaitable).
+         *
+         * @note The regex is matched against the resource path of the request target, without query string and
+         *       fragment. The handler finds the query string in the target of the request.
+         *
          * @param method The HTTP method.
          * @param target The resource path (regex).
          * @param handler The handler to generate the response.
