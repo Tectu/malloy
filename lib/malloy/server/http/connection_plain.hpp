@@ -25,14 +25,12 @@ namespace malloy::server::http
             std::shared_ptr<spdlog::logger> logger,
             boost::asio::ip::tcp::socket&& socket,
             boost::beast::flat_buffer buffer,
-            std::shared_ptr<const std::filesystem::path> doc_root,
             std::shared_ptr<handler> router
         ) :
             connection<connection_plain>(
                 std::move(logger),
                 std::move(buffer),
-                std::move(router),
-                std::move(doc_root)
+                std::move(router)
             ),
             m_stream(std::move(socket))
         {

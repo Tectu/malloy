@@ -497,7 +497,6 @@ namespace malloy::server
          *
          * @tparam isWebsocket
          * @tparam Connection
-         * @param doc_root
          * @param req The HTTP request to handle.
          * @param connection The HTTP or WS connection.
          */
@@ -508,7 +507,6 @@ namespace malloy::server
         [[nodiscard]]
         awaitable<void>
         handle_request(
-            const std::filesystem::path& doc_root,
             const req_generator<Derived>& req,
             const Connection& connection
         )
@@ -526,7 +524,7 @@ namespace malloy::server
                 malloy::http::chop_resource(req->header(), resource_base);
 
                 // Let the sub-router handle things from here...
-                co_await sub_router->template handle_request<isWebsocket, Derived>(doc_root, req, connection);
+                co_await sub_router->template handle_request<isWebsocket, Derived>(req, connection);
 
                 // We're done handling this request
                 co_return;
@@ -540,7 +538,7 @@ namespace malloy::server
             if constexpr (isWebsocket)
                 handle_ws_request<Derived>(req, connection);
             else
-                co_await handle_http_request<Derived>(doc_root, req, connection);
+                co_await handle_http_request<Derived>(req, connection);
         }
 
         /**
@@ -683,7 +681,6 @@ namespace malloy::server
          * Handle an HTTP request.
          *
          * @tparam Connection
-         * @param doc_root Path to the HTTP document root.
          * @param req The request to handle.
          * @param connection The HTTP connection.
          */
@@ -691,7 +688,6 @@ namespace malloy::server
         [[nodiscard]]
         awaitable<void>
         handle_http_request(
-            const std::filesystem::path&,
             const req_generator<Derived>& req,
             const http::connection_t& connection
         )

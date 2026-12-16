@@ -43,7 +43,6 @@ static
 void
 setup_example_config(malloy::server::routing_context::config& cfg)
 {
-    cfg.doc_root          = examples_doc_root;
     cfg.num_threads       = 5;
     cfg.logger            = create_example_logger();
     cfg.connection_logger = cfg.logger;

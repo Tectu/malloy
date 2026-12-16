@@ -19,7 +19,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <expected>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -164,7 +163,6 @@ namespace malloy::server::http
         public:
             using request = malloy::http::request<>;
             using http_conn_t = const connection_t&;
-            using path = std::filesystem::path;
             using req_t = std::shared_ptr<request_generator>;
 
             virtual
@@ -173,12 +171,12 @@ namespace malloy::server::http
             [[nodiscard]]
             virtual
             awaitable<void>
-            websocket(const path& root, const req_t& req, const std::shared_ptr<malloy::server::websocket::connection>&) = 0;
+            websocket(const req_t& req, const std::shared_ptr<malloy::server::websocket::connection>&) = 0;
 
             [[nodiscard]]
             virtual
             awaitable<void>
-            http(const path& root, const req_t& req, http_conn_t) = 0;
+            http(const req_t& req, http_conn_t) = 0;
 
             [[nodiscard]]
             virtual
@@ -212,17 +210,14 @@ namespace malloy::server::http
          * @param logger
          * @param buffer
          * @param router
-         * @param http_doc_root
          */
         connection(
             std::shared_ptr<spdlog::logger> logger,
             boost::beast::flat_buffer buffer,
-            std::shared_ptr<handler> router,
-            std::shared_ptr<const std::filesystem::path> http_doc_root
+            std::shared_ptr<handler> router
         ) :
             m_buffer(std::move(buffer)),
             m_logger(std::move(logger)),
-            m_doc_root(std::move(http_doc_root)),
             m_router(std::move(router))
         {
             // Sanity check logger
@@ -448,7 +443,6 @@ namespace malloy::server::http
         friend class request_generator;
 
         std::shared_ptr<spdlog::logger> m_logger;
-        std::shared_ptr<const std::filesystem::path> m_doc_root;
         std::shared_ptr<handler> m_router;
         bool m_body_pending = false;        ///< Whether the body of the current request still needs to be read.
         bool m_response_started = false;    ///< Whether writing a response to the current request was started.
@@ -483,7 +477,7 @@ namespace malloy::server::http
         {
             // This is an HTTP request
             if (!boost::beast::websocket::is_upgrade(gen->header())) {
-                co_await m_router->http(*m_doc_root, gen, self);
+                co_await m_router->http(gen, self);
                 co_return;
             }
 
@@ -508,7 +502,7 @@ namespace malloy::server::http
             );
 
             // Hand over to router
-            co_await m_router->websocket(*m_doc_root, gen, ws_connection);
+            co_await m_router->websocket(gen, ws_connection);
         }
 
         [[nodiscard]]

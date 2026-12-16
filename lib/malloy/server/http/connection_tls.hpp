@@ -25,14 +25,12 @@ namespace malloy::server::http
             boost::asio::ip::tcp::socket&& socket,
             std::shared_ptr<boost::asio::ssl::context> ctx,
             boost::beast::flat_buffer buffer,
-            std::shared_ptr<const std::filesystem::path> doc_root,
             std::shared_ptr<handler> router
         ) :
             connection<connection_tls>(
                 logger,
                 std::move(buffer),
-                std::move(router),
-                std::move(doc_root)
+                std::move(router)
             ),
             m_ctx(std::move(ctx)),
             m_stream(std::move(socket), *m_ctx)

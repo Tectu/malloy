@@ -46,7 +46,7 @@ public:
     }
 
     malloy::awaitable<void>
-    websocket(const std::filesystem::path& root, const req_t& req, const std::shared_ptr<malloy::server::websocket::connection>& conn) override
+    websocket(const req_t& req, const std::shared_ptr<malloy::server::websocket::connection>& conn) override
     {
         conn->logger()->info(
             "WS request: {} {}",
@@ -54,11 +54,11 @@ public:
             std::string_view{req->header().target()}
         );
 
-        return m_router->template handle_request<true, Derived>(root, req, conn);
+        return m_router->template handle_request<true, Derived>(req, conn);
     }
 
     malloy::awaitable<void>
-    http(const std::filesystem::path& root, const req_t& req, http_conn_t conn) override
+    http(const req_t& req, http_conn_t conn) override
     {
         malloy::log(
             conn,
@@ -68,7 +68,7 @@ public:
             std::string_view{req->header().target()}
         );
 
-        return m_router->template handle_request<false, Derived>(root, req, conn);
+        return m_router->template handle_request<false, Derived>(req, conn);
     }
 
     malloy::awaitable<bool>
@@ -109,7 +109,6 @@ malloy::server::http::detect_and_run(
     std::shared_ptr<spdlog::logger> logger,
     boost::asio::ip::tcp::socket socket,
     [[maybe_unused]] std::shared_ptr<boost::asio::ssl::context> ctx,
-    std::shared_ptr<const std::filesystem::path> doc_root,
     std::shared_ptr<malloy::server::router> router,
     connection_config cfg
 )
@@ -144,7 +143,6 @@ malloy::server::http::detect_and_run(
             stream.release_socket(),
             ctx,
             std::move(buffer),
-            doc_root,
             std::make_shared<router_adaptor<connection_tls>>(router)
         );
         conn->cfg = cfg;
@@ -165,7 +163,6 @@ malloy::server::http::detect_and_run(
         logger,
         stream.release_socket(),
         std::move(buffer),
-        doc_root,
         std::make_shared<router_adaptor<connection_plain>>(router)
     );
     conn->cfg = cfg;

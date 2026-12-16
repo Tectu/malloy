@@ -5,7 +5,6 @@
 
 #include <boost/asio/ip/tcp.hpp>
 
-#include <filesystem>
 #include <memory>
 
 namespace boost::asio::ssl
@@ -36,7 +35,6 @@ namespace malloy::server::http
      * @param logger The logger of the connection.
      * @param socket The socket of the accepted connection.
      * @param ctx The TLS context (if any).
-     * @param doc_root The path to the HTTP doc root.
      * @param router The router.
      * @param cfg The connection configuration.
      */
@@ -46,7 +44,6 @@ namespace malloy::server::http
         std::shared_ptr<spdlog::logger> logger,
         boost::asio::ip::tcp::socket socket,
         std::shared_ptr<boost::asio::ssl::context> ctx,
-        std::shared_ptr<const std::filesystem::path> doc_root,
         std::shared_ptr<malloy::server::router> router,
         connection_config cfg
     );

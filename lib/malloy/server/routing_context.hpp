@@ -55,14 +55,6 @@ namespace malloy::server
             std::uint16_t port = 8080;
 
             /**
-             * The root path for HTTP documents.
-             *
-             * This is a filesystem path that can either be an absolute or relative
-             * to the working directory.
-             */
-            std::filesystem::path doc_root = ".";
-
-            /**
              * @brief Agent string used for connections
              * @details Set as the Server field in http headers
              */
@@ -196,7 +188,6 @@ namespace malloy::server
 #endif
                 boost::asio::ip::tcp::endpoint{address, ctrl.m_cfg.port},
                 std::make_shared<class router>(std::move(ctrl.m_router)),
-                std::make_shared<std::filesystem::path>(ctrl.m_cfg.doc_root),
                 http::connection_config{
                     .request_body_limit = ctrl.m_cfg.request_body_limit,
                     .agent_string = ctrl.m_cfg.agent_string,

@@ -7,7 +7,6 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/error.hpp>
 
-#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -46,7 +45,6 @@ namespace malloy::server
          * @param tls_ctx The TLS context to use.
          * @param endpoint The enpoint to use.
          * @param router The router to use.
-         * @param http_doc_root The path to the HTTP doc root.
          * @param connection_cfg The configuration for HTTP connections.
          *
          * @throws std::invalid_argument if a logger is missing.
@@ -59,7 +57,6 @@ namespace malloy::server
             std::shared_ptr<boost::asio::ssl::context> tls_ctx,
             const boost::asio::ip::tcp::endpoint& endpoint,
             std::shared_ptr<malloy::server::router> router,
-            std::shared_ptr<const std::filesystem::path> http_doc_root,
             http::connection_config connection_cfg
         );
 
@@ -123,7 +120,6 @@ namespace malloy::server
         boost::asio::ip::tcp::acceptor m_acceptor;
         boost::asio::steady_timer m_accept_retry_timer;
         std::shared_ptr<malloy::server::router> m_router;
-        std::shared_ptr<const std::filesystem::path> m_doc_root;
         http::connection_config m_connection_cfg;
 
         /**

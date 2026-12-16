@@ -54,7 +54,6 @@ listener::listener(
     std::shared_ptr<boost::asio::ssl::context> tls_ctx,
     const boost::asio::ip::tcp::endpoint& endpoint,
     std::shared_ptr<server::router> router,
-    std::shared_ptr<const std::filesystem::path> http_doc_root,
     http::connection_config connection_cfg
 ) :
     m_logger(std::move(logger)),
@@ -64,7 +63,6 @@ listener::listener(
     m_acceptor(boost::asio::make_strand(ioc)),
     m_accept_retry_timer(m_acceptor.get_executor()),
     m_router(std::move(router)),
-    m_doc_root(std::move(http_doc_root)),
     m_connection_cfg{std::move(connection_cfg)}
 {
     boost::beast::error_code ec;
@@ -201,7 +199,6 @@ listener::accept_loop()
                 connection_logger,
                 std::move(socket),
                 m_tls_ctx,
-                m_doc_root,
                 m_router,
                 m_connection_cfg
             ),
